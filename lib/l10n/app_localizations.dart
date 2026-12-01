@@ -1523,6 +1523,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Try again'**
   String get updateTryAgain;
+
+  /// No description provided for @updateObtainium.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to Obtainium'**
+  String get updateObtainium;
+
+  /// No description provided for @updateObtainiumHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Alternatively, add this source in Obtainium to manage updates:'**
+  String get updateObtainiumHint;
+
+  /// No description provided for @updateObtainiumUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open Obtainium. Install it or add the source below manually.'**
+  String get updateObtainiumUnavailable;
 }
 
 class _AppLocalizationsDelegate
