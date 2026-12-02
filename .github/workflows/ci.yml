@@ -58,11 +58,15 @@ jobs:
       - run: flutter build apk --debug
 
   # End-to-end: run the integration-tagged API tests against a real quantum
-  # server (the official v2.0.2-stable release).
+  # server (the official v2.0.2 and v2.1.0 stable releases).
   integration:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        quantum: [v2.0.2-stable, v2.1.0-stable]
     env:
       FB_TEST_URL: http://localhost:8080
+      FB_TEST_RELEASE: ${{ matrix.quantum }}
     steps:
       - uses: actions/checkout@v7
 

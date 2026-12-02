@@ -500,7 +500,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
   void _openVideo(FbResource item) {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => VideoPlayerScreen(
-        url: _client.rawUri(item.path, inline: true),
+        // Quantum 2.1 rejects inline downloads of media. ExoPlayer can
+        // stream and seek through the normal range-enabled download URL.
+        url: _client.rawDownloadUri(item.path),
         headers: _client.authHeaders,
         title: item.name,
         resource: item,

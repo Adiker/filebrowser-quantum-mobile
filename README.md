@@ -43,6 +43,9 @@ off this app’s automatic checks to avoid duplicate notifications. Android may
 ask for permission to install packages from Obtainium. The same application ID,
 signing key, and increasing version code are required for an in-place update.
 
+Video playback uses the server download endpoint and requires download permission.
+[Instrukcja po polsku](docs/pl/video.md).
+
 ## Screenshots
 
 <p align="center">

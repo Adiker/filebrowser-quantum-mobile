@@ -118,6 +118,35 @@ void main() {
     expect(utf8.decode(got), 'quantum round trip $stamp');
   });
 
+  test('video download supports authenticated byte ranges', () async {
+    final bytes = List<int>.generate(256, (i) => i);
+    final file = p('video.mp4');
+    await upload(file, bytes);
+    final uri = client.rawDownloadUri(file);
+    expect(uri.queryParameters.containsKey('inline'), isFalse);
+    final response = await raw.getUri<List<int>>(
+      uri,
+      options: Options(
+        headers: {...client.authHeaders, 'Range': 'bytes=10-19'},
+        responseType: ResponseType.bytes,
+      ),
+    );
+    expect(response.statusCode, 206);
+    expect(response.headers.value('content-range'), 'bytes 10-19/256');
+    expect(response.data, bytes.sublist(10, 20));
+    if (Platform.environment['FB_TEST_RELEASE'] == 'v2.1.0-stable') {
+      final rejected = await raw.getUri<List<int>>(
+        client.rawUri(file, inline: true),
+        options: Options(
+          headers: {...client.authHeaders, 'Range': 'bytes=10-19'},
+          responseType: ResponseType.bytes,
+          validateStatus: (_) => true,
+        ),
+      );
+      expect(rejected.statusCode, 403);
+    }
+  });
+
   test('APK-sized upload crosses the default 10 MiB boundary without corruption', () async {
     final dir = await Directory.systemTemp.createTemp('quantum-apk-');
     try {
