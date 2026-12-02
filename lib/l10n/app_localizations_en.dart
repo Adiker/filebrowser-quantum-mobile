@@ -854,4 +854,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateTryAgain => 'Try again';
+
+  @override
+  String get updateObtainium => 'Add to Obtainium';
+
+  @override
+  String get updateObtainiumHint =>
+      'Alternatively, add this source in Obtainium to manage updates:';
+
+  @override
+  String get updateObtainiumUnavailable =>
+      'Could not open Obtainium. Install it or add the source below manually.';
 }

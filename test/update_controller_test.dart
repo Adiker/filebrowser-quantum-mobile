@@ -66,6 +66,39 @@ void main() {
     },
   );
 
+  testWidgets('Obtainium shortcut handles an unavailable app', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await PreferencesStore.create();
+    final controller = UpdateController(prefs, start: false);
+    addTearDown(controller.dispose);
+    const channel =
+        MethodChannel('com.adiker.filebrowser_quantum_mobile/update');
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+        (call) async {
+      calls.add(call);
+      return false;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: controller,
+      child: const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: UpdateScreen(),
+      ),
+    ));
+    await tester.tap(find.text('Add to Obtainium'));
+    await tester.pump();
+    expect(calls.single.method, 'openObtainium');
+    expect(
+        find.text(
+            'Could not open Obtainium. Install it or add the source below manually.'),
+        findsOneWidget);
+    expect(find.text(obtainiumSource), findsOneWidget);
+  });
+
   testWidgets('manual check displays available release', (tester) async {
     SharedPreferences.setMockInitialValues({'auto_update_checks': false});
     final prefs = await PreferencesStore.create();

@@ -33,6 +33,16 @@ are performed. The first version containing this feature must be installed
 manually. Future APKs must retain the same application ID and signing key and
 increase `versionCode` to update existing installations.
 
+[Instrukcja po polsku](docs/pl/obtainium.md).
+
+Alternatively, install [Obtainium](https://obtainium.imranr.dev/) and tap
+**Add to Obtainium** under **Status → App updates**, or add
+`https://github.com/Adiker/filebrowser-quantum-mobile` as the app source in
+Obtainium. Obtainium checks and installs releases independently; you can turn
+off this app’s automatic checks to avoid duplicate notifications. Android may
+ask for permission to install packages from Obtainium. The same application ID,
+signing key, and increasing version code are required for an in-place update.
+
 ## Screenshots
 
 <p align="center">

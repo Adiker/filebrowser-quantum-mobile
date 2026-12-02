@@ -1,5 +1,6 @@
 package com.filebrowser_quantum_mobile
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -32,6 +33,16 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
+                    "openObtainium" -> {
+                        val uri = Uri.Builder().scheme("obtainium").authority("add")
+                            .appendQueryParameter("url", "https://github.com/Adiker/filebrowser-quantum-mobile").build()
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            result.success(true)
+                        } catch (_: ActivityNotFoundException) {
+                            result.success(false)
+                        }
+                    }
                     "install" -> {
                         val target = File(call.argument<String>("path") ?: error("Missing APK" )).canonicalFile
                         val expected = call.argument<String>("version") ?: error("Missing version")
