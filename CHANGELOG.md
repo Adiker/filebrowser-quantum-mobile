@@ -4,9 +4,10 @@ All notable changes to this project are documented here. The release workflow
 (`.github/workflows/release.yml`) can publish a signed GitHub Release from the version in `pubspec.yaml` and
 uses the matching `## x.y.z` section of this file as the release notes.
 
-## Unreleased
+## 0.7.0
 
 - Add a shortcut for tracking GitHub releases with Obtainium.
+- Update Flutter, Android build tools, and app dependencies.
 
 ## 0.6.0
 
