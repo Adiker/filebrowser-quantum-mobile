@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -264,7 +264,7 @@ class SourceSelectScreen extends StatelessWidget {
           AppBar(title: Text(AppLocalizations.of(context).sourceSelectTitle)),
       body: ListView.separated(
         itemCount: sources.length,
-        separatorBuilder: (_, __) => const Divider(height: 1),
+        separatorBuilder: (_, _) => const Divider(height: 1),
         itemBuilder: (_, i) => ListTile(
           leading: const Icon(Icons.storage_outlined),
           title: Text(sources[i]),

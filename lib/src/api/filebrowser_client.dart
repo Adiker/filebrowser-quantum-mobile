@@ -341,7 +341,7 @@ class FileBrowserClient {
   /// The caller hands this to the background downloader with [authHeaders].
   Uri rawDownloadUri(String path, {String? algo}) => _scopedUri(
         'resources/download',
-        {'file': path, if (algo != null) 'algo': algo},
+        {'file': path, 'algo': ?algo},
       );
 
   /// Archive download URL for several entries that live directly inside
@@ -384,7 +384,7 @@ class FileBrowserClient {
         {
           'path': path,
           'override': override.toString(),
-          if (sourceName != null) 'source': sourceName
+          'source': ?sourceName
         },
         !fixedSource,
       );
@@ -452,7 +452,7 @@ class FileBrowserClient {
     await _dio.postUri(
       _scopedUri(
           'resources/pause',
-          {'path': path, if (sourceName != null) 'source': sourceName},
+          {'path': path, 'source': ?sourceName},
           !fixedSource),
       options: _authOptions(),
     );

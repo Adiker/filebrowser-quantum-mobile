@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -111,7 +111,7 @@ class _SharesScreenState extends State<SharesScreen> {
             }
             return ListView.separated(
               itemCount: shares.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
+              separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (_, i) => _ShareTile(
                 share: shares[i],
                 baseUrl: widget.client.baseUrl,

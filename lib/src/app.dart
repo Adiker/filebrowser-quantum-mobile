@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:provider/provider.dart';
 
@@ -26,7 +26,9 @@ class FileBrowserApp extends StatelessWidget {
         Provider<PreferencesStore>.value(value: prefs),
         ChangeNotifierProvider(create: (_) => AppearanceController(prefs)),
         ChangeNotifierProvider(
-            create: (_) => UpdateController(prefs), lazy: false),
+          create: (_) => UpdateController(prefs),
+          lazy: false,
+        ),
         Provider<TransferService>(
           create: (_) => TransferService()..init(),
           dispose: (_, service) => service.dispose(),
@@ -43,16 +45,17 @@ class FileBrowserApp extends StatelessWidget {
           builder: (light, dark) => MaterialApp(
             navigatorKey: updateNavigatorKey,
             onGenerateTitle: (ctx) => AppLocalizations.of(ctx).appTitle,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
             supportedLocales: AppLocalizations.supportedLocales,
             debugShowCheckedModeBanner: false,
             themeMode: appearance.themeMode,
             theme: appearance.buildTheme(Brightness.light, light),
             darkTheme: appearance.buildTheme(Brightness.dark, dark),
-            builder: (context, child) => Stack(children: [
-              if (child != null) child,
-              const UpdateBanner(),
-            ]),
+            builder: (context, child) =>
+                Stack(children: [?child, const UpdateBanner()]),
             home: const _AuthGate(),
           ),
         ),
@@ -78,9 +81,7 @@ class _AuthGate extends StatelessWidget {
       case AuthStage.authenticated:
         return const BrowserScreen();
       case AuthStage.busy:
-        return const Scaffold(
-          body: Center(child: CircularProgressIndicator()),
-        );
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
   }
 }

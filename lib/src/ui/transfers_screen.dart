@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -44,7 +44,7 @@ class TransfersScreen extends StatelessWidget {
           }
           return ListView.separated(
             itemCount: records.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
+            separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (_, i) =>
                 _TransferTile(record: records[i], transfers: transfers),
           );

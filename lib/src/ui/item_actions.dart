@@ -1,5 +1,5 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
@@ -150,6 +150,7 @@ class ItemActions {
                   icon: const Icon(Icons.folder_open),
                   label: Text(loc.browserChangeFolder),
                   onPressed: () async {
+                    // ignore: deprecated_member_use
                     final chosen = await FilePicker.getDirectoryPath();
                     if (chosen == null) return;
                     setLocal(() => dir = chosen);

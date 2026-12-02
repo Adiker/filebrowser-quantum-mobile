@@ -3,7 +3,7 @@ import 'package:filebrowser_mobile/src/appearance.dart';
 import 'package:filebrowser_mobile/src/data/preferences_store.dart';
 import 'package:filebrowser_mobile/src/ui/appearance_screen.dart';
 import 'package:filebrowser_mobile/src/ui/anchored_choice.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -72,7 +72,10 @@ void main() {
         value: controller,
         child: Consumer<AppearanceController>(
           builder: (context, appearance, _) => MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
             supportedLocales: AppLocalizations.supportedLocales,
             themeMode: appearance.themeMode,
             theme: appearance.buildTheme(Brightness.light, null),
@@ -89,9 +92,8 @@ void main() {
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await tester.pumpAndSettle();
     expect(
-      Theme.of(
-        tester.element(find.byType(AppearanceScreen)),
-      ).scaffoldBackgroundColor,
+      Theme.of(tester.element(find.byType(AppearanceScreen)))
+          .scaffoldBackgroundColor,
       Colors.black,
     );
     await tester.tap(find.byType(AnchoredChoice<AppearanceMode>));
@@ -114,18 +116,24 @@ void main() {
       AppearanceColor.teal,
     );
   });
-  testWidgets('choice menu stays anchored after choosing last option',
-      (tester) async {
+  testWidgets('choice menu stays anchored after choosing last option', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final controller = AppearanceController(await PreferencesStore.create());
-    await tester.pumpWidget(ChangeNotifierProvider.value(
-      value: controller,
-      child: const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: AppearanceScreen(),
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: controller,
+        child: const MaterialApp(
+          localizationsDelegates: [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: AppearanceScreen(),
+        ),
       ),
-    ));
+    );
     final choice = find.byType(AnchoredChoice<AppearanceMode>);
     await tester.tap(choice);
     await tester.pumpAndSettle();
