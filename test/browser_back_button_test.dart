@@ -10,6 +10,7 @@ import 'package:filebrowser_mobile/src/auth/auth_controller.dart';
 import 'package:filebrowser_mobile/src/data/preferences_store.dart';
 import 'package:filebrowser_mobile/src/transfers/transfer_service.dart';
 import 'package:filebrowser_mobile/src/ui/browser_screen.dart';
+import 'package:filebrowser_mobile/src/ui/video_player_screen.dart';
 
 import 'support/l10n.dart';
 import 'support/mock_adapter.dart';
@@ -60,6 +61,7 @@ ResponseBody _tree(RequestOptions o) {
         'items': [
           {'path': '/docs', 'name': 'docs', 'size': 0, 'isDir': true},
           {'path': '/root.txt', 'name': 'root.txt', 'size': 10, 'isDir': false},
+          {'path': '/movie.mp4', 'name': 'movie.mp4', 'size': 10, 'isDir': false},
         ],
       });
   }
@@ -78,7 +80,8 @@ void main() {
     final prefs = await PreferencesStore.create();
     final client = FileBrowserClient(
         baseUrl: 'https://demo.example.com', adapter: MockAdapter(_tree))
-      ..adoptToken('tok');
+      ..adoptToken('tok')
+      ..setSource('files');
     final auth = _FakeAuth(client,
         FbUser(username: 'u', canCreate: true, canModify: true), prefs);
     await tester.pumpWidget(MultiProvider(
@@ -97,6 +100,18 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
   }
+
+  testWidgets('video uses the range-enabled download URL without inline',
+      (tester) async {
+    await pumpBrowser(tester);
+    await tester.tap(find.text('movie.mp4'));
+    await tester.pumpAndSettle();
+    final video =
+        tester.widget<VideoPlayerScreen>(find.byType(VideoPlayerScreen));
+    expect(video.url.path, '/api/resources/download');
+    expect(video.url.queryParameters, {'source': 'files', 'file': '/movie.mp4'});
+    expect(video.headers['Authorization'], 'Bearer tok');
+  });
 
   testWidgets('system back walks up one directory at a time, then leaves',
       (tester) async {
