@@ -19,12 +19,11 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
-// Pin every Android module's compileSdk to an installed platform (the toolchain
-// here only has android-36; Flutter would otherwise default plugins to 37).
+// Align Android library modules with the app's compile SDK.
 subprojects {
     plugins.withId("com.android.library") {
         extensions.configure<com.android.build.gradle.LibraryExtension> {
-            compileSdk = 36
+            compileSdk = 37
         }
     }
 }

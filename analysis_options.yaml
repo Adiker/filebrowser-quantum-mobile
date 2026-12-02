@@ -10,6 +10,11 @@ analyzer:
     # Leaking secrets or an unawaited transfer is a real defect here, not a hint.
     avoid_print: error
     unawaited_futures: error
+  exclude:
+    - build/**
+    - android/**
+    # Generated localization delegates still use deprecated Flutter exports.
+    - lib/l10n/app_localizations*.dart
 
 linter:
   rules:

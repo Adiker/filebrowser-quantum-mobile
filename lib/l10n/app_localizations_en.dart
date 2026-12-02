@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -318,8 +319,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get browserVerbCopied => 'Copied';
 
   @override
-  String browserBatchFailedSummary(String verb, int succeeded, int skipped,
-      int failedCount, String failures) {
+  String browserBatchFailedSummary(
+    String verb,
+    int succeeded,
+    int skipped,
+    int failedCount,
+    String failures,
+  ) {
     return '$verb $succeeded, skipped $skipped; $failedCount failed:\n$failures';
   }
 
@@ -330,7 +336,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String browserBatchDoneSummary(
-      String verb, int succeeded, String skippedSuffix) {
+    String verb,
+    int succeeded,
+    String skippedSuffix,
+  ) {
     return '$verb $succeeded item(s)$skippedSuffix';
   }
 

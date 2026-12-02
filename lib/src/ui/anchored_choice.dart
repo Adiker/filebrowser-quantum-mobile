@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A labelled choice whose menu position does not depend on its selected item.
 class AnchoredChoice<T> extends StatelessWidget {

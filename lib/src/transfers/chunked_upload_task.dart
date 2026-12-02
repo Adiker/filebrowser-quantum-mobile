@@ -41,14 +41,13 @@ class ChunkedUploadTask {
     required FileBrowserClient client,
     required this.remotePath,
     required this.localFilePath,
-    required String id,
+    required this._id,
     this.override = false,
     this.chunkSize = defaultUploadChunkSize,
     this.maxAttempts = 5,
     this.retryBaseDelay = const Duration(seconds: 2),
   })  : _client = client,
         _source = client.source,
-        _id = id,
         assert(chunkSize > 0),
         assert(maxAttempts > 0);
 

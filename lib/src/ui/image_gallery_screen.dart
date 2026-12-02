@@ -1,6 +1,6 @@
 import '../api/safe_image_cache.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
 
@@ -123,7 +123,7 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
         itemCount: _images.length,
         onPageChanged: (i) => setState(() => _index = i),
         backgroundDecoration: const BoxDecoration(color: Colors.black),
-        loadingBuilder: (_, __) =>
+        loadingBuilder: (_, _) =>
             const Center(child: CircularProgressIndicator()),
         builder: (context, i) {
           final item = _images[i];

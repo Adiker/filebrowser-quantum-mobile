@@ -35,15 +35,13 @@ enum AuthStage {
 /// alive via renew; on an unrecoverable session we simply log in again.
 class AuthController extends ChangeNotifier {
   AuthController({
-    required PreferencesStore prefs,
+    required this._prefs,
     SecureStore? store,
     LocalAuthentication? localAuth,
-    Future<void> Function()? onForget,
+    this._onForget,
     FileBrowserClient Function(String)? clientFactory,
-  })  : _prefs = prefs,
-        _store = store ?? SecureStore(),
+  })  : _store = store ?? SecureStore(),
         _localAuth = localAuth ?? LocalAuthentication(),
-        _onForget = onForget,
         _clientFactory =
             clientFactory ?? ((url) => FileBrowserClient(baseUrl: url));
 
@@ -130,10 +128,8 @@ class AuthController extends ChangeNotifier {
       if (supported) {
         final ok = await _localAuth.authenticate(
           localizedReason: 'Unlock File Browser',
-          options: const AuthenticationOptions(
-            stickyAuth: true,
-            biometricOnly: false, // allow device PIN/pattern fallback
-          ),
+          persistAcrossBackgrounding: true,
+          biometricOnly: false, // allow device PIN/pattern fallback
         );
         if (!ok) {
           _fail('Biometric authentication was cancelled.', AuthStage.locked);

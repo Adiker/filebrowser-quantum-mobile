@@ -13,7 +13,7 @@ or more **sources**, multiselect batch operations, move/copy with conflict
 handling, search, share links, server status, background uploads/downloads,
 share-into-app, and open-with hand-off.
 
-Built and tested with **Flutter 3.44.4 / Dart 3.12** (`flutter analyze` is
+Built and tested with **Flutter 3.50.1 / Dart 3.14** (`flutter analyze` is
 clean and the test suite is green).
 
 ## Install

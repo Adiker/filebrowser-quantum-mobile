@@ -99,7 +99,7 @@ void main() {
         op: TransferOp.copy,
         items: [_file('/a/x.txt'), _file('/a/y.txt')],
         destDir: '/dest',
-        onConflict: (_, __) async {
+        onConflict: (_, _) async {
           prompts++;
           return ConflictChoice.overwrite;
         },
@@ -122,7 +122,7 @@ void main() {
         op: TransferOp.move,
         items: [_file('/a/x.txt')],
         destDir: '/dest',
-        onConflict: (_, __) async => ConflictChoice.overwrite,
+        onConflict: (_, _) async => ConflictChoice.overwrite,
       );
       expect(res.succeeded, 1);
       final ps = patches(adapter);
@@ -139,7 +139,7 @@ void main() {
         op: TransferOp.copy,
         items: [_file('/a/x.txt')],
         destDir: '/dest',
-        onConflict: (_, __) async => ConflictChoice.skip,
+        onConflict: (_, _) async => ConflictChoice.skip,
       );
       expect(res.skipped, 1);
       expect(res.succeeded, 0);
@@ -154,7 +154,7 @@ void main() {
         op: TransferOp.copy,
         items: [_file('/a/x.txt')],
         destDir: '/dest',
-        onConflict: (_, __) async => ConflictChoice.keepBoth,
+        onConflict: (_, _) async => ConflictChoice.keepBoth,
       );
       expect(res.succeeded, 1);
       final ps = patches(adapter);
@@ -176,7 +176,7 @@ void main() {
         op: TransferOp.copy,
         items: [_file('/a/x.txt')],
         destDir: '/a',
-        onConflict: (_, __) async => ConflictChoice.overwrite,
+        onConflict: (_, _) async => ConflictChoice.overwrite,
       );
       expect(res.skipped, 1);
       expect(res.succeeded, 0);
@@ -190,7 +190,7 @@ void main() {
         op: TransferOp.copy,
         items: [_file('/a/x.txt'), _file('/a/y.txt')],
         destDir: '/dest',
-        onConflict: (_, __) async => null, // user cancels on first conflict
+        onConflict: (_, _) async => null, // user cancels on first conflict
       );
       expect(res.aborted, isTrue);
       expect(patches(adapter), isEmpty);
@@ -204,7 +204,7 @@ void main() {
         op: TransferOp.move,
         items: [_dir('/a')],
         destDir: '/a/b', // into a descendant
-        onConflict: (_, __) async => ConflictChoice.overwrite,
+        onConflict: (_, _) async => ConflictChoice.overwrite,
       );
       expect(res.failures, hasLength(1));
       expect(res.succeeded, 0);

@@ -4,7 +4,7 @@ Thanks for helping improve the Filebrowser Quantum Android client.
 
 ## Setup
 
-Flutter 3.44.4 / Dart 3.12 (the version CI pins). The `Makefile` prepends
+Flutter 3.50.1 / Dart 3.14 (the version CI pins). The `Makefile` prepends
 `$HOME/flutter/bin` to `PATH` when `flutter` isn't already resolvable.
 
 ```bash

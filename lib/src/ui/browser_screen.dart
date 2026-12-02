@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
@@ -538,6 +538,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final loc = _loc;
     final prefs = _prefs;
+    // ignore: deprecated_member_use
     final chosen = await FilePicker.getDirectoryPath();
     if (chosen == null) return;
     await prefs.setDownloadDir(chosen);
@@ -740,10 +741,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   Future<void> _upload() async {
-    final result = await FilePicker.pickFiles(allowMultiple: true);
-    if (result == null || !mounted) return;
+    final result = await FilePicker.pickFiles();
+    if (result.isEmpty || !mounted) return;
     final pending = [
-      for (final f in result.files)
+      for (final f in result)
         if (f.path != null) (localPath: f.path!, name: f.name),
     ];
     await _uploadFilesToDir(pending, _path);
@@ -762,6 +763,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Future<void> _uploadFolder() async {
     final messenger = ScaffoldMessenger.of(context);
     final loc = _loc;
+    // ignore: deprecated_member_use
     final dirPath = await FilePicker.getDirectoryPath();
     if (dirPath == null || !mounted) return;
     final folderName = p.basename(dirPath);
@@ -1485,8 +1487,8 @@ class _GalleryTile extends StatelessWidget {
             imageUrl: client.previewUri(item.path).toString(),
             httpHeaders: client.authHeaders,
             fit: BoxFit.cover,
-            placeholder: (_, __) => Container(color: surface),
-            errorWidget: (_, __, ___) => Container(
+            placeholder: (_, _) => Container(color: surface),
+            errorWidget: (_, _, _) => Container(
               color: surface,
               child: Icon(item.isVideo ? Icons.movie : Icons.broken_image,
                   color: Theme.of(context).colorScheme.onSurfaceVariant),
@@ -1638,9 +1640,9 @@ class _ResourceListTile extends StatelessWidget {
           imageUrl: client.previewUri(item.path).toString(),
           httpHeaders: client.authHeaders,
           fit: BoxFit.cover,
-          placeholder: (_, __) =>
+          placeholder: (_, _) =>
               ColoredBox(color: color.surfaceContainerHighest),
-          errorWidget: (_, __, ___) =>
+          errorWidget: (_, _, _) =>
               Icon(item.isVideo ? Icons.movie : Icons.broken_image),
         ),
         if (item.isVideo)

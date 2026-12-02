@@ -2,7 +2,7 @@ import '../api/safe_image_cache.dart';
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../l10n/app_localizations.dart';
@@ -211,7 +211,7 @@ class _SearchScreenState extends State<SearchScreen> {
     }
     return ListView.separated(
       itemCount: _results.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
+      separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (_, i) => _ResultTile(
         result: _results[i],
         absolutePath: resolveSearchPath('/', _results[i].path),
@@ -264,8 +264,8 @@ class _ResultTile extends StatelessWidget {
                 imageUrl: client.previewUri(absolutePath).toString(),
                 httpHeaders: client.authHeaders,
                 fit: BoxFit.cover,
-                placeholder: (_, __) => Container(color: surface),
-                errorWidget: (_, __, ___) => Container(
+                placeholder: (_, _) => Container(color: surface),
+                errorWidget: (_, _, _) => Container(
                   color: surface,
                   child: Icon(
                       kind == SearchTargetKind.video
