@@ -608,5 +608,8 @@
   "updateNotes": "Release notes",
   "updateSize": "Download size",
   "updateProgress": "Downloading update…",
-  "updateTryAgain": "Try again"
+  "updateTryAgain": "Try again",
+  "updateObtainium": "Add to Obtainium",
+  "updateObtainiumHint": "Alternatively, add this source in Obtainium to manage updates:",
+  "updateObtainiumUnavailable": "Could not open Obtainium. Install it or add the source below manually."
 }
