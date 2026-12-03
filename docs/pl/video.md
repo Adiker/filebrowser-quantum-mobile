@@ -1,3 +1,3 @@
 # Odtwarzanie wideo
 
-Odtwarzanie wideo korzysta z endpointu pobierania serwera i wymaga uprawnienia do pobierania plików.
+Informacje o odtwarzaniu i wymaganych uprawnieniach znajdziesz w sekcji [Podgląd i udostępnianie](user-guide.md#podgląd-i-udostępnianie) przewodnika użytkownika.
