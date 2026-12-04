@@ -14,6 +14,8 @@ This is a Flutter Android client for a self-hosted FileBrowser Quantum server. F
 
 `AuthController` stores the server URL and credentials through `SecureStore`, then signs in directly and selects a source. On subsequent unlock, a supported device uses Android's biometric/device credential prompt; an unsupported device proceeds without that prompt. A valid cached JWT is reused, otherwise the stored credentials allow direct login. Tokens are refreshed when needed; the API client makes at most one renewal and replay attempt after a 401. A consumed request stream cannot be replayed automatically.
 
+`flutter_secure_storage` 11 cannot migrate Android data written with the legacy v9 ciphers or EncryptedSharedPreferences directly. All published releases with the current application ID (starting with v0.5.0) use v10, which migrates legacy data when accessed. Users of custom builds with the current application ID and unmigrated v9 data must first run a v10-based build and access the store before upgrading to v11, or sign in again. Compatibility across an actual Android upgrade has not been verified on a device.
+
 A missing URL scheme defaults to HTTPS. Explicit HTTP requires consent for the normalized server address; credentials, tokens and files are unencrypted over HTTP. API redirects are rejected to avoid forwarding sensitive headers; image and background-transfer requests do not follow redirects. Android video playback rejects cross-protocol redirects. The manifest disables backup and device-to-device transfer of app data. Changes in these paths require targeted security and device validation.
 
 ## Server API

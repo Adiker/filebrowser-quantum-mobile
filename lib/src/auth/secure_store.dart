@@ -1,15 +1,14 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Persists the server URL and login credentials in platform-backed secure
-/// storage. On Android this is backed by the Keystore + EncryptedSharedPreferences.
+/// storage. On Android this uses the Keystore and encrypted preferences.
 ///
 /// We store the long-lived *credentials* (not the short-lived 2h JWT) so that a
 /// biometric unlock can always mint a fresh token via `/api/auth/login`.
 class SecureStore {
   SecureStore([FlutterSecureStorage? storage])
-      // Since v10 the Android backend encrypts with its own ciphers by default
-      // (Jetpack Security is deprecated); data written under v9's
-      // encryptedSharedPreferences option is migrated on first access.
+      // The v11 backend reads the current v10 format, but cannot migrate v9
+      // data directly. See ARCHITECTURE.md for the upgrade limitation.
       : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
