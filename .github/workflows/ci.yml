@@ -56,6 +56,8 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build apk --debug
+      - name: Check Android backup and transfer policy
+        run: python3 tool/check_android_backup.py build/app/outputs/flutter-apk/app-debug.apk
 
   # End-to-end: run the integration-tagged API tests against a real quantum
   # server (the official v2.0.2 and v2.1.0 stable releases).

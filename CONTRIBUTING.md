@@ -17,6 +17,12 @@ flutter build apk --debug
 
 Format changed Dart files with `dart format` and keep `flutter analyze` clean. Add or update tests for changed behavior. CI runs analysis and unit/widget tests with coverage, an Android debug APK build, and API integration tests. Device-dependent flows also need testing on an Android device when affected.
 
+## Android backup checks
+
+Run `python3 tool/check_android_backup.py` for the source policy. After `flutter build apk --debug`, pass `build/app/outputs/flutter-apk/app-debug.apk` to the same script to check the packaged manifest, resource reference and exclusions as CI does. Set `ANDROID_HOME` to the SDK with command-line tools and build tools installed.
+
+On disposable Android 12+ test devices, use synthetic files and preferences only. Place a distinct marker in each of the nine [domains](ARCHITECTURE.md#android-backup-policy). Check that an in-place install of a higher-version APK signed with the same test key retains them. Separately test cloud restore and device transfer to clean destinations. Verify that transfer works for a backup-enabled control app and that none of the excluded markers arrive. A skipped backup alone cannot verify the rules or another manufacturer's migration tool. Never use a real account or release key for these checks.
+
 ## Integration tests
 
 `test/integration/quantum_api_test.dart` tests the API client against a real Quantum server without an emulator. Integration tests are skipped by default.
