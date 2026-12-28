@@ -23,9 +23,10 @@ A missing URL scheme defaults to HTTPS. Explicit HTTP requires consent for the n
 The [manifest](android/app/src/main/AndroidManifest.xml) sets `allowBackup="false"`. This opts out on Android 11 and earlier, so there is no separate legacy `fullBackupContent` filter. On [Android 12 and later](https://developer.android.com/about/versions/12/behavior-changes-12#backup-restore), some manufacturers still allow device-to-device migration. The [extraction rules](android/app/src/main/res/xml/data_extraction_rules.xml) exclude `.` in each of Android's [nine domains](https://developer.android.com/identity/data/autobackup#XMLSyntax) for both cloud backup and device transfer. [AOSP BackupAgent](https://android.googlesource.com/platform/frameworks/base/+/android-12.0.0_r1/core/java/android/app/backup/BackupAgent.java) scans the domains separately, so excluding `root` alone misses other traversals.
 
 - `root` covers private downloads in `app_flutter/` (Flutter application documents).
-- `file` covers application support storage under `files/`, including background downloader task records, which can contain authorization headers, and `updates/update.apk`.
+- `file` covers application support storage under `files/`, including `updates/update.apk`. Older downloader versions can leave task records here or in `app_flutter/`.
+- `database` covers `databases/com.bbflight.background_downloader.db`. On Android, `background_downloader` 9.8.1 stores task records in this SQLite database by default. Records can contain authorization headers.
 - `sharedpref` covers UI preferences and the default `flutter_secure_storage` 11.2.0 files `shared_prefs/FlutterSecureStorage.xml` and `shared_prefs/FlutterSecureKeyStorage.xml` for encrypted values and wrapped key material.
-- `database`, app-specific `external` and the four device-protected domains are excluded regardless of current use. Android already skips cache and no-backup directories. Shared Downloads and other user exports are outside the app's backup policy.
+- App-specific `external` and the four device-protected domains are excluded regardless of current use. Android already skips cache and no-backup directories. Shared Downloads and other user exports are outside the app's backup policy.
 
 CI checks the declarations in source and the debug APK. This cannot establish how an OEM migrates data or prove that an installed update preserves state. See [device checks](CONTRIBUTING.md#android-backup-checks).
 
