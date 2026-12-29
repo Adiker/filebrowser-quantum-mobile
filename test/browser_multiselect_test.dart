@@ -167,9 +167,10 @@ void main() {
   testWidgets('edge, scroll, short drag and multiselect skip list gestures', (
     tester,
   ) async {
-    tester.view.systemGestureInsets = const FakeViewPadding(
-      left: 64,
-      right: 64,
+    final inset = 64 * tester.view.devicePixelRatio;
+    tester.view.systemGestureInsets = FakeViewPadding(
+      left: inset,
+      right: inset,
     );
     addTearDown(tester.view.resetSystemGestureInsets);
     await pumpBrowser(tester, list: true);
@@ -178,6 +179,7 @@ void main() {
     for (final x in [5.0, 48.0, 752.0, 795.0]) {
       await tester.dragFrom(Offset(x, y), Offset(x < 400 ? 140 : -140, 0));
       await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing, reason: 'start x = $x');
     }
     await tester.drag(row, const Offset(45, 0));
     await tester.drag(row, const Offset(80, -200));
