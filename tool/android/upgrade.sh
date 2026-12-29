@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Exercise the signed artifacts on a freshly created API 31 emulator.
 set -euo pipefail
+[[ "${RUNNER_ENVIRONMENT:-}" = github-hosted && "${ANDROID_SERIAL:-}" = emulator-5554 ]]
+[[ "$(adb shell getprop ro.kernel.qemu)" = 1 && "$(adb shell getprop ro.build.version.sdk)" = 31 ]]
 export FB_TEST_RELEASE="${FB_TEST_RELEASE:-v2.1.0-stable}"
 export FB_TEST_WORK_DIR="$RUNNER_TEMP/quantum"
 export FB_TEST_PORT=18081

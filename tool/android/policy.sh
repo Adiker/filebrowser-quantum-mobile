@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Test BackupAgent itself, independent of the manifest's backup opt-out.
 set -euo pipefail
+[[ "${RUNNER_ENVIRONMENT:-}" = github-hosted && "${ANDROID_SERIAL:-}" = emulator-5554 ]]
+[[ "$(adb shell getprop ro.kernel.qemu)" = 1 && "$(adb shell getprop ro.build.version.sdk)" = 31 ]]
 export PATH="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1 | xargs dirname):$PATH"
 jar="$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
 rules="$PWD/android/app/src/main/res/xml/data_extraction_rules.xml"
