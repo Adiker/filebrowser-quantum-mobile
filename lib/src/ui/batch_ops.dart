@@ -109,6 +109,7 @@ Future<BatchResult> runTransferBatch({
   required String destDir,
   required ConflictResolver onConflict,
   bool Function()? allowed,
+  bool Function()? canReplace,
   String moveIntoSelfError = "Can't move a folder into itself or a subfolder",
 }) async {
   final results = <BatchItemResult>[];
@@ -147,6 +148,13 @@ Future<BatchResult> runTransferBatch({
       }
 
       if (allowed?.call() == false) return BatchResult(results, aborted: true);
+      // Quantum PATCH may replace an existing destination even with
+      // overwrite=false. Ask for server-side versioning to protect against
+      // another client creating the target after our existence probe.
+      if (canReplace?.call() == false) {
+        if (overwrite) return BatchResult(results, aborted: true);
+        keepBoth = true;
+      }
       if (op == TransferOp.move) {
         await client.move(item.path, target,
             overwrite: overwrite, keepBoth: keepBoth);

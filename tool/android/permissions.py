@@ -1,6 +1,7 @@
 """Drive a debug build through Android UI on the disposable CI emulator."""
 
 import os
+import re
 import sys
 import time
 
@@ -50,6 +51,10 @@ def upload(name):
         tap("Show roots")
         tap("Downloads")
     tap(name)
+    # A multi-select picker may await explicit confirmation.
+    if "documentsui" in shell("dumpsys window | grep mCurrentFocus || true") and find("Open"):
+        tap("Open")
+    visible("More options")
     print("Selected file from Android picker:", name)
 
 
@@ -126,6 +131,23 @@ if __name__ == "__main__":
                   "Downloads", "Recent", "Show roots", "alpha.txt", "tiny.txt",
                   "large.bin", "Open", "Select", "files", "vault", "Read-only",
                   "Permissions unavailable", "Choose a source", "Keep both"]
+        # Restrict diagnostics to HTTP methods, status codes, and known
+        # routes/symptoms. No headers, query strings or raw log output.
+        log = (SERVER / "server.log").read_text()
+        print("Server requests:", re.findall(
+            r'(GET|POST|PATCH|DELETE) +\| (\d{3}) .+?"/api/(resources|users|settings/sources)', log)[-16:])
+        android = shell("logcat -d -t 1500")
+        print("Android indicators:", [key for key in (
+            "UploadTask", "FilePicker", "FileNotFoundException", "FileSystemException",
+            "Unhandled Exception", "PlatformException", "Failed assertion",
+            "MissingPluginException", "DioException", "IllegalArgumentException",
+            "File does not exist", "UnsupportedError", "SocketException",
+            "Null check operator", "Handshak", "Permission denied", "WorkManager",
+        ) if key in android])
+        print("Picker cache contains test file:", bool(shell(
+            f"run-as {APP} find cache -name tiny.txt 2>/dev/null || true")))
+        print("Test file sizes:", [(n, (ROOT / n).stat().st_size) for n in
+              ("tiny.txt", "large.bin", "alpha.txt") if (ROOT / n).is_file()])
         ui = nodes()
         print("Test controls:", [k for k in labels if any(
             k in (n.get("text", "") + n.get("content-desc", "")) for n in ui)])

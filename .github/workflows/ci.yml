@@ -68,7 +68,8 @@ jobs:
 
       - name: Exercise scoped permissions and both upload engines on Android 12
         env:
-          FB_TEST_RELEASE: v2.1.0-stable
+          # In-repo PRs trigger both events. Exercise one release per build.
+          FB_TEST_RELEASE: ${{ github.event_name == 'pull_request' && 'v2.1.0-stable' || 'v2.0.2-stable' }}
         run: |
           tool/android/emulator.sh python3 tool/permission_fixture.py \
             python3 -u tool/android/permissions.py build/app/outputs/flutter-apk/app-debug.apk

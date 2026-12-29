@@ -244,8 +244,12 @@ class FileBrowserClient {
     final isRenew = req.extra[_kRenewMarker] == true;
     final alreadyRetried = req.extra[_kRetriedMarker] == true;
 
-    if (err.response?.statusCode == 403 && wasAuthenticated &&
-        req.uri.path == _endpoint('resources').path) {
+    // Both supported versions return 500 for an all-failed resource
+    // PATCH, including permission denials. Re-read the authoritative grants.
+    final status = err.response?.statusCode;
+    if (wasAuthenticated &&
+        req.uri.path == _endpoint('resources').path &&
+        (status == 403 || (req.method == 'PATCH' && status == 500))) {
       onAccessDenied?.call();
     }
     if (!is401 ||
@@ -378,7 +382,7 @@ class FileBrowserClient {
   /// The server replies 409 Conflict when the path exists and [override] is
   /// false.
   Uri uploadUri(String path,
-          {bool override = true,
+          {bool override = false,
           String? sourceName,
           bool fixedSource = false}) =>
       _scopedUri(

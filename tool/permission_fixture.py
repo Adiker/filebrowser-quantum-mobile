@@ -45,12 +45,13 @@ def seed(url):
         req = http.Request(url + "/api/" + endpoint, headers=headers,
                            data=json.dumps(data).encode() if data else None,
                            method=method or ("POST" if data or not token else "GET"))
-        with opener.open(req, timeout=10) as response:
+        with opener.open(req, timeout=30) as response:
             return response.read()
 
     def login(name):
         return request("auth/login?username=" + name).decode().strip()
 
+    started = time.monotonic()
     admin = login("admin")
     users = {
         "writer": ("create", "modify", "delete"),
@@ -76,7 +77,7 @@ def seed(url):
         request("users?username=" + name, admin, {
             "which": ["scopes"], "data": {"scopes": scopes}
         }, method="PATCH")
-        actual = json.loads(request("users?username=self", login(name)))
+        actual = json.loads(request("users?username=" + name, admin))
         if actual["permissions"]["admin"]:
             raise RuntimeError("Expected non-admin account: " + name)
         for expected in scopes:
@@ -87,6 +88,9 @@ def seed(url):
             ):
                 raise RuntimeError("Unexpected grants for " + name + " on " + expected["name"])
         print("Verified scoped account", name, flush=True)
+    # The integration suite uses the eight allowed initial sign-ins. Let
+    # the setup login refill before handing the fixture to the tests.
+    time.sleep(max(0, 6.1 - (time.monotonic() - started)))
 
 
 def run(command):
@@ -103,7 +107,7 @@ def run(command):
             server = subprocess.Popen(["./tool/serve.sh", "run"], env=env,
                                       stdout=log, stderr=subprocess.STDOUT)
             try:
-                for _ in range(100):
+                for _ in range(300):
                     if server.poll() is not None:
                         raise RuntimeError("Test server exited during startup")
                     try:

@@ -372,17 +372,17 @@ class _BrowserScreenState extends State<BrowserScreen> {
         ],
       ),
     );
-    if (!mounted || selected == null || selected == client.source) return;
+    if (!mounted ||
+        selected == null ||
+        selected == client.source ||
+        _auth.client != client) return;
     try {
-      await context.read<AuthController>().switchSource(selected);
-      if (!mounted ||
-          !identical(context.read<AuthController>().client, client)) {
-        return;
-      }
+      final switching = _auth.switchSource(selected);
       _selection.exit();
       _visibleItems = const [];
       if (_scrollController.hasClients) _scrollController.jumpTo(0);
       _open('/');
+      await switching;
     } catch (_) {
       if (mounted) {
         showErrorSnackBar(
@@ -613,6 +613,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
         failures.add('${item.name}: $e');
       }
     }
+    if (!mounted || target != _auth.target) return;
     _selection.exit();
     _open(_path);
     if (failures.isNotEmpty) {
@@ -697,8 +698,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
       destDir: dest,
       onConflict: _resolveConflict,
       allowed: allowed,
+      canReplace: () => mounted && _auth.permissions.modify,
       moveIntoSelfError: loc.batchMoveIntoSelfError,
     );
+    if (!mounted || target != _auth.target) return;
     _selection.exit();
     _open(_path);
     final verb =
@@ -737,45 +740,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Future<ConflictChoice?> _resolveConflict(
       FbResource item, String targetPath) async {
     if (_bulkConflictChoice != null) return _bulkConflictChoice;
-    final loc = _loc;
-    var applyAll = false;
-    final choice = await showDialog<ConflictChoice>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(loc.conflictTitle),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(loc.conflictBody(item.name)),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: applyAll,
-                onChanged: (v) => setLocal(() => applyAll = v ?? false),
-                title: Text(loc.conflictApplyToAll),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(loc.actionCancel)),
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, ConflictChoice.skip),
-                child: Text(loc.actionSkip)),
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, ConflictChoice.keepBoth),
-                child: Text(loc.actionKeepBoth)),
-            FilledButton(
-                onPressed: () => Navigator.pop(ctx, ConflictChoice.overwrite),
-                child: Text(loc.actionOverwrite)),
-          ],
-        ),
-      ),
-    );
-    if (applyAll && choice != null) _bulkConflictChoice = choice;
-    return choice;
+    final decision = await _promptConflict(item.name);
+    if (decision == null) return null;
+    if (decision.applyAll) _bulkConflictChoice = decision.choice;
+    return decision.choice;
   }
 
   Future<void> _upload() async {
@@ -822,7 +790,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     var effectiveFolder = folderName;
     var override = false;
     if (existing.contains(folderName)) {
-      final decision = await _promptUploadConflict(folderName);
+      final decision = await _promptConflict(folderName);
       if (decision == null || !mounted) return;
       switch (decision.choice) {
         case ConflictChoice.skip:
@@ -924,13 +892,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
     for (final f in files) {
       // Determine the policy for this file: no clash needs none; otherwise reuse
       // the bulk choice or prompt for one.
-      var policy = ConflictChoice.overwrite; // unused when there's no clash
+      var policy = ConflictChoice.skip; // unused when there is no clash
       if (taken.contains(f.name)) {
         if (bulk != null) {
           policy = bulk;
         } else {
-          final decision = await _promptUploadConflict(f.name);
-          if (decision == null) break; // user cancelled — stop the remainder
+          final decision = await _promptConflict(f.name);
+          if (decision == null || !mounted) break; // user cancelled — stop the remainder
           policy = decision.choice;
           if (decision.applyAll) bulk = policy;
         }
@@ -977,11 +945,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
     return joined.startsWith('/') ? joined : '/$joined';
   }
 
-  /// Prompts for an upload naming clash on [name]: overwrite / skip / keep-both,
-  /// plus an "apply to all remaining" toggle. Returns null if the user cancels
-  /// (which aborts the rest of the batch). Mirrors the move/copy
-  /// [_resolveConflict] dialog.
-  Future<({ConflictChoice choice, bool applyAll})?> _promptUploadConflict(
+  /// Upload, copy and move use the same destination rules. A user who
+  /// can only create files may keep both copies or skip the collision.
+  Future<({ConflictChoice choice, bool applyAll})?> _promptConflict(
       String name) async {
     final loc = _loc;
     var applyAll = false;
@@ -1013,7 +979,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
             TextButton(
                 onPressed: () => Navigator.pop(ctx, ConflictChoice.keepBoth),
                 child: Text(loc.actionKeepBoth)),
-            if (_auth.permissions.modify)
+            if (ctx.watch<AuthController>().permissions.modify)
               FilledButton(
                   onPressed: () => Navigator.pop(ctx, ConflictChoice.overwrite),
                   child: Text(loc.actionOverwrite)),
@@ -1047,10 +1013,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
       }
       return;
     }
-    if (!_auth.permissions.create) return;
     final destination = _auth.target;
     _handlingShare = true;
     try {
+      await _auth.ensureFreshSession();
+      if (!mounted || destination != _auth.target || !_auth.permissions.create) {
+        return;
+      }
       final dest = await Navigator.of(context).push<String>(
         MaterialPageRoute(
           builder: (_) => DestinationPicker(

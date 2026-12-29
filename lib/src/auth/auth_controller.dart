@@ -82,10 +82,12 @@ class AuthController extends ChangeNotifier {
 
   int _session = 0;
   int _lookup = 0;
+  Future<void>? _freshness;
 
   // Detach callbacks before any asynchronous login, lock or account switch.
   int _resetSession() {
     _session++;
+    _freshness = null;
     _lookup++;
     _client?.onTokenChanged = null;
     _client?.onSessionExpired = null;
@@ -228,11 +230,10 @@ class AuthController extends ChangeNotifier {
   Future<void> switchSource(String name) async {
     final active = client;
     if (active == null || active.source == name) return;
-    final request = ++_lookup;
-    await _prefs.setSourceName(name);
-    if (request != _lookup || !identical(active, client)) return;
+    _freshness = null;
     active.setSource(name);
-    await refreshPermissions();
+    // Invalidate the previous source immediately, before storage or network I/O.
+    await Future.wait([refreshPermissions(), _prefs.setSourceName(name)]);
   }
 
   /// Re-read both the source mask and the current account. Discard older
@@ -283,7 +284,19 @@ class AuthController extends ChangeNotifier {
   /// asked us to or it is nearing expiry. Call on screen resume and when a
   /// transfer is enqueued. A hard failure re-runs the direct login via
   /// [onSessionExpired] (no relock, no loop).
-  Future<void> ensureFreshSession() async {
+  Future<void> ensureFreshSession() {
+    // Returning from Android's picker can trigger both resume and upload.
+    // Wait for the same refresh so neither observes the other's pending state.
+    final pending = _freshness;
+    if (pending != null) return pending;
+    final future = _refreshSession();
+    _freshness = future;
+    return future.whenComplete(() {
+      if (identical(_freshness, future)) _freshness = null;
+    });
+  }
+
+  Future<void> _refreshSession() async {
     final client = _client;
     if (client == null) return;
     try {

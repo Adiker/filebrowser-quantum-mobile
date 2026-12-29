@@ -306,7 +306,10 @@ class FbPermissions {
         create: writable && flags['create'] == true,
         modify: writable && flags['modify'] == true,
         delete: writable && flags['delete'] == true,
-        share: view && global is Map && global['share'] == true,
+        share: view &&
+            source.isPrivate == false &&
+            global is Map &&
+            global['share'] == true,
       );
     }
     return const FbPermissions.unknown();
@@ -395,10 +398,12 @@ class FbUsage {
 /// index summary, carrying its display [name] and, when available, disk
 /// [usage]. The backing filesystem path is not exposed by this endpoint.
 class FbSource {
-  FbSource({required this.name, this.path, this.usage, this.readOnly});
+  FbSource(
+      {required this.name, this.path, this.usage, this.readOnly, this.isPrivate});
 
   /// Reported independently from the account's grants, including explicit false.
   final bool? readOnly;
+  final bool? isPrivate;
 
   /// Source name — the key used for the `source=` query param on every
   /// path-scoped request.
@@ -413,6 +418,7 @@ class FbSource {
   factory FbSource.fromJson(String name, Map<String, dynamic> json) => FbSource(
         name: name,
         path: json['path'] as String?,
+        isPrivate: json['private'] is bool ? json['private'] as bool : null,
         readOnly: json['readOnly'] is bool ? json['readOnly'] as bool : null,
         usage: FbUsage.fromJsonOrNull(json),
       );

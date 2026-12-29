@@ -49,7 +49,7 @@ void main() {
 
   /// Builds the screen and returns the adapter so tests can count DELETEs.
   Future<MockAdapter> pumpBrowser(WidgetTester tester,
-      {bool canModify = true}) async {
+      {FbUser? account}) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await PreferencesStore.create();
     final adapter = MockAdapter((o) {
@@ -59,8 +59,7 @@ void main() {
     final client =
         FileBrowserClient(baseUrl: 'https://demo.example.com', adapter: adapter)
           ..adoptToken('tok');
-    final auth = _FakeAuth(
-        client, testUser(modify: canModify, delete: canModify), prefs);
+    final auth = _FakeAuth(client, account ?? testUser(), prefs);
     await tester.pumpWidget(MultiProvider(
       providers: [
         Provider<PreferencesStore>.value(value: prefs),
@@ -166,7 +165,7 @@ void main() {
   });
 
   testWidgets('delete is disabled without delete permission', (tester) async {
-    await pumpBrowser(tester, canModify: false);
+    await pumpBrowser(tester, account: testUser(delete: false));
 
     await tester.longPress(find.text('a.txt'));
     await tester.pumpAndSettle();
@@ -177,4 +176,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Delete 1 item(s)?'), findsNothing);
   });
+
+  testWidgets('delete-only can delete but cannot rename or create',
+      (tester) async {
+    final adapter = await pumpBrowser(tester,
+        account: testUser(create: false, modify: false));
+    expect(find.byIcon(Icons.add), findsNothing);
+    await tester.longPress(find.text('a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.where((r) => r.method == 'DELETE'), hasLength(1));
+  });
+
+  testWidgets('copy requires download even when creation is allowed',
+      (tester) async {
+    await pumpBrowser(tester, account: testUser(download: false));
+    await tester.longPress(find.text('a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy here'), findsNothing);
+  });
+
+  for (final move in [true, false]) {
+    final action = move ? 'Move' : 'Copy';
+    testWidgets('$action destination and conflict respect independent grants',
+        (tester) async {
+      final adapter = await pumpBrowser(tester,
+          account: testUser(create: !move, modify: move, delete: false));
+      await tester.longPress(find.text('a.txt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+      expect(find.text('New folder'), move ? findsNothing : findsOneWidget);
+      await tester.tap(find.text('$action here'));
+      await tester.pumpAndSettle();
+      expect(find.text('Keep both'), findsOneWidget);
+      expect(find.text('Overwrite'), move ? findsOneWidget : findsNothing);
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+      expect(adapter.requests.where((r) => r.method == 'PATCH'), isEmpty);
+    });
+  }
 }
