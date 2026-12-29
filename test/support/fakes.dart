@@ -1,3 +1,4 @@
+import 'permissions.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -63,7 +64,7 @@ Future<FakeItemActions> fakeItemActions(FileBrowserClient client,
   final prefs = await PreferencesStore.create();
   final auth = FakeAuth(
     client,
-    FbUser(username: 'u', canCreate: true, canModify: canModify),
+    testUser(modify: canModify, delete: canModify),
     prefs,
   );
   return FakeItemActions(auth: auth, prefs: prefs);

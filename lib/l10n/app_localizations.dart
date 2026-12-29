@@ -1172,6 +1172,24 @@ abstract class AppLocalizations {
   /// **'Unknown user'**
   String get statusUnknownUser;
 
+  /// The source or account permissions could not be verified
+  ///
+  /// In en, this message translates to:
+  /// **'Permissions unavailable'**
+  String get statusPermissionsUnknown;
+
+  /// The selected source does not grant view access
+  ///
+  /// In en, this message translates to:
+  /// **'No access'**
+  String get statusNoAccess;
+
+  /// Permission name for removing files and folders
+  ///
+  /// In en, this message translates to:
+  /// **'delete'**
+  String get statusPermDelete;
+
   /// Shown when the user has no write permissions
   ///
   /// In en, this message translates to:

@@ -12,6 +12,7 @@ import 'package:filebrowser_mobile/src/transfers/transfer_service.dart';
 import 'package:filebrowser_mobile/src/ui/browser_screen.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
+import 'support/permissions.dart';
 import 'support/l10n.dart';
 import 'support/mock_adapter.dart';
 
@@ -48,7 +49,7 @@ Widget _harness(PreferencesStore prefs) {
   )..adoptToken('tok');
   final auth = _FakeAuth(
     client,
-    FbUser(username: 'u', canCreate: true, canModify: true),
+    testUser(),
     prefs,
   );
   return MultiProvider(

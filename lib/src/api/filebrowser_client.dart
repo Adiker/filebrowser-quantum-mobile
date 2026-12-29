@@ -67,9 +67,11 @@ class FileBrowserClient {
   String? _source;
   bool _renewPending = false;
 
-  /// Called whenever the token changes (initial adoption or renewal) so the
-  /// caller can persist it.
-  void Function(String token)? onTokenChanged;
+  /// Finish updating the session before continuing a renewed request.
+  Future<void> Function(String token)? onTokenChanged;
+
+  /// A resource denial may indicate that the account's grants changed.
+  void Function()? onAccessDenied;
 
   /// Invoked when the session is irrecoverably expired (renew failed on a 401).
   void Function()? onSessionExpired;
@@ -90,10 +92,6 @@ class FileBrowserClient {
     _token = token.trim();
     _renewPending = false;
   }
-
-  /// Decode the permissions claim from a JWT. The username is not carried in the
-  /// token, so it is left blank here (the login flow knows it).
-  static FbUser userFromToken(String jwt) => _decodeUser(jwt);
 
   /// Whether [jwt] is well-formed and not within [margin] of expiring.
   static bool isTokenValid(String jwt,
@@ -161,7 +159,7 @@ class FileBrowserClient {
         responseType: responseType,
       );
 
-  /// Authenticates and stores the JWT in memory. Returns the decoded user.
+  /// Authenticates and stores the JWT in memory. Returns the login identity.
   ///
   /// Quantum takes the username via query and the password (URL-encoded) and
   /// optional TOTP code via the `X-Password`/`X-Secret` headers; the JWT comes
@@ -181,7 +179,7 @@ class FileBrowserClient {
     );
     _token = (resp.data as String).trim();
     _renewPending = false;
-    return _decodeUser(_token!, username: username);
+    return FbUser(username: username);
   }
 
   /// Soft renew: only when the server flagged `X-Renew-Token: true`. No-op if
@@ -224,7 +222,7 @@ class FileBrowserClient {
     );
     _token = (resp.data as String).trim();
     _renewPending = false;
-    onTokenChanged?.call(_token!);
+    await onTokenChanged?.call(_token!);
   }
 
   void _notifySessionExpired() {
@@ -246,6 +244,10 @@ class FileBrowserClient {
     final isRenew = req.extra[_kRenewMarker] == true;
     final alreadyRetried = req.extra[_kRetriedMarker] == true;
 
+    if (err.response?.statusCode == 403 && wasAuthenticated &&
+        req.uri.path == _endpoint('resources').path) {
+      onAccessDenied?.call();
+    }
     if (!is401 ||
         !wasAuthenticated ||
         isRenew ||
@@ -552,9 +554,13 @@ class FileBrowserClient {
   /// source name. Each entry carries the source's disk usage when reported.
   Future<Map<String, FbSource>> listSources() async {
     await renewIfNeeded();
+    return _sources(_authOptions());
+  }
+
+  Future<Map<String, FbSource>> _sources(Options options) async {
     final resp = await _dio.getUri(
       _endpoint('settings/sources'),
-      options: _authOptions(),
+      options: options,
     );
     final map = _asMap(resp.data);
     final out = <String, FbSource>{};
@@ -564,6 +570,29 @@ class FileBrowserClient {
       }
     });
     return out;
+  }
+
+  /// These lookups also run inside renewal. A failed lookup must not
+  /// recursively trigger another renew or send a stale profile to the UI.
+  Future<FbPermissions> permissionsFor(String username, String sourceName,
+      {FbSource? sourceInfo}) async {
+    final token = _token;
+    if (token == null || sourceName.isEmpty) return const FbPermissions.unknown();
+    final options = Options(
+      headers: _bearer(),
+      extra: const {_kRetriedMarker: true},
+      receiveTimeout: const Duration(seconds: 10),
+    );
+    final source = sourceInfo ?? (await _sources(options))[sourceName];
+    if (source == null || source.name != sourceName || token != _token) {
+      return const FbPermissions.unknown();
+    }
+    final response = await _dio.getUri(
+      _endpoint('users').replace(queryParameters: {'username': 'self'}),
+      options: options,
+    );
+    return FbPermissions.fromSelf(_asMap(response.data),
+        username: username, source: source);
   }
 
   /// Disk usage for the current source, derived from [listSources]. Null when no
@@ -654,20 +683,6 @@ class FileBrowserClient {
         .whereType<Map>()
         .map((m) => FbShare.fromJson(m.cast<String, dynamic>()))
         .toList();
-  }
-
-  static FbUser _decodeUser(String jwt, {String username = ''}) {
-    final parts = jwt.split('.');
-    if (parts.length != 3) {
-      return FbUser(username: username, canCreate: false, canModify: false);
-    }
-    final payload = utf8.decode(
-      base64Url.decode(base64Url.normalize(parts[1])),
-    );
-    return FbUser.fromClaims(
-      jsonDecode(payload) as Map<String, dynamic>,
-      username: username,
-    );
   }
 
   static DateTime? _tokenExpiry(String jwt) {

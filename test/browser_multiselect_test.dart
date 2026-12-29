@@ -12,6 +12,7 @@ import 'package:filebrowser_mobile/src/transfers/transfer_service.dart';
 import 'package:filebrowser_mobile/src/ui/browser_screen.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
+import 'support/permissions.dart';
 import 'support/l10n.dart';
 import 'support/mock_adapter.dart';
 
@@ -55,11 +56,11 @@ void main() {
       if (o.method == 'DELETE') return MockAdapter.text('');
       return _listing(o);
     });
-    final client = FileBrowserClient(
-        baseUrl: 'https://demo.example.com', adapter: adapter)
-      ..adoptToken('tok');
-    final auth = _FakeAuth(client,
-        FbUser(username: 'u', canCreate: true, canModify: canModify), prefs);
+    final client =
+        FileBrowserClient(baseUrl: 'https://demo.example.com', adapter: adapter)
+          ..adoptToken('tok');
+    final auth = _FakeAuth(
+        client, testUser(modify: canModify, delete: canModify), prefs);
     await tester.pumpWidget(MultiProvider(
       providers: [
         Provider<PreferencesStore>.value(value: prefs),
@@ -164,7 +165,7 @@ void main() {
     expect(find.widgetWithText(AlertDialog, 'Rename'), findsNothing);
   });
 
-  testWidgets('delete is disabled without modify permission', (tester) async {
+  testWidgets('delete is disabled without delete permission', (tester) async {
     await pumpBrowser(tester, canModify: false);
 
     await tester.longPress(find.text('a.txt'));

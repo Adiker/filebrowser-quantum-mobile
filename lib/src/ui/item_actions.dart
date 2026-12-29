@@ -51,15 +51,15 @@ class ItemActions {
   /// captured at construction would silently go stale.
   FileBrowserClient get client => auth.client!;
 
-  /// Whether the signed-in user may rename/delete (JWT `modify` permission).
-  bool get canModify => auth.user?.canModify ?? false;
+  FbPermissions get access => auth.permissions;
 
   /// Refreshes the session so a long transfer carries a current token, then
   /// returns it (or null if the session is gone). Call immediately before
   /// enqueuing. Reads [client] after the refresh — see the getter's note.
   Future<String?> _freshToken() async {
+    final target = auth.target;
     await auth.ensureFreshSession();
-    return client.token;
+    return target == auth.target && access.download ? auth.client?.token : null;
   }
 
   // --- download / open-with --------------------------------------------------
@@ -181,8 +181,9 @@ class ItemActions {
   /// Creates a public share link for [item] (single file or folder), surfacing
   /// the resulting URL in a copyable / shareable dialog. Errors are copyable.
   /// Returns true when a share was created.
-  Future<bool> shareLink(BuildContext context, FbResource item) =>
-      showCreateShareDialog(context, client: client, item: item);
+  Future<bool> shareLink(BuildContext context, FbResource item) => access.share
+      ? showCreateShareDialog(context, client: client, item: item)
+      : Future.value(false);
 
   /// Offers the two share methods for [items] — a server share link or sending
   /// local copies through the system share sheet — and runs the chosen one.
@@ -218,7 +219,7 @@ class ItemActions {
                 ),
                 const Divider(height: 1),
                 ListTile(
-                  enabled: options.canSendFiles,
+                  enabled: access.download && options.canSendFiles,
                   leading: const Icon(Icons.share_outlined),
                   title: Text(loc.shareSendCopy(items.length)),
                   subtitle: Text(options.canSendFiles
@@ -227,7 +228,7 @@ class ItemActions {
                   onTap: () => Navigator.pop(sheetCtx, _ShareMethod.sendCopy),
                 ),
                 ListTile(
-                  enabled: options.canShareLink,
+                  enabled: access.share && options.canShareLink,
                   leading: const Icon(Icons.link),
                   title: Text(loc.browserShareLink),
                   subtitle: Text(options.canShareLink
@@ -317,6 +318,8 @@ class ItemActions {
   /// server accepted the rename (callers refresh/close their view).
   Future<bool> rename(BuildContext context, FbResource item) async {
     final loc = AppLocalizations.of(context);
+    final target = auth.target;
+    if (!access.modify) return false;
     final controller = TextEditingController(text: item.name);
     final newName = await showDialog<String>(
       context: context,
@@ -344,6 +347,10 @@ class ItemActions {
     }
     if (!context.mounted) return false;
     final messenger = ScaffoldMessenger.of(context);
+    await auth.refreshPermissions();
+    if (!context.mounted || auth.target != target || !access.modify) {
+      return false;
+    }
     final parent = p.posix.dirname(item.path);
     final dest = p.posix.join(parent == '.' ? '/' : parent, newName);
     try {
@@ -358,6 +365,8 @@ class ItemActions {
   /// Confirms and deletes [item]. Returns true when the server accepted the
   /// delete (callers refresh/close their view).
   Future<bool> delete(BuildContext context, FbResource item) async {
+    final target = auth.target;
+    if (!access.delete) return false;
     final loc = AppLocalizations.of(context);
     final ok = await showDialog<bool>(
       context: context,
@@ -380,6 +389,10 @@ class ItemActions {
       ),
     );
     if (ok != true || !context.mounted) return false;
+    await auth.refreshPermissions();
+    if (!context.mounted || auth.target != target || !access.delete) {
+      return false;
+    }
     final messenger = ScaffoldMessenger.of(context);
     try {
       await client.delete(item.path);
@@ -394,7 +407,7 @@ class ItemActions {
 
   /// The long-form action sheet for one resource (the tap target for files
   /// with no in-app viewer, and the search screen's file hand-off). Rename and
-  /// delete appear only with modify permission, matching the selection bar.
+  /// delete each use their own grant, matching the selection bar.
   /// Returns true when the chosen action changed the server, so the caller can
   /// refresh its listing.
   Future<bool> showActionsSheet(BuildContext context, FbResource item) async {
@@ -416,25 +429,29 @@ class ItemActions {
                   subtitle: item.isDir ? null : Text(formatBytes(item.size)),
                 ),
                 const Divider(height: 1),
-                if (!item.isDir)
+                if (!item.isDir && access.download)
                   _sheetTile(sheetCtx, Icons.open_in_new, loc.actionOpenWith,
                       _ItemAction.openWith),
-                _sheetTile(
-                    sheetCtx,
-                    Icons.download_outlined,
-                    item.isDir ? loc.browserDownloadAsZip : loc.actionDownload,
-                    _ItemAction.download),
-                if (!item.isDir)
+                if (access.download)
+                  _sheetTile(
+                      sheetCtx,
+                      Icons.download_outlined,
+                      item.isDir
+                          ? loc.browserDownloadAsZip
+                          : loc.actionDownload,
+                      _ItemAction.download),
+                if (!item.isDir && access.download)
                   _sheetTile(sheetCtx, Icons.share_outlined,
                       loc.shareSendCopy(1), _ItemAction.sendCopy),
-                _sheetTile(sheetCtx, Icons.link, loc.browserShareLink,
-                    _ItemAction.shareLink),
-                if (canModify) ...[
+                if (access.share)
+                  _sheetTile(sheetCtx, Icons.link, loc.browserShareLink,
+                      _ItemAction.shareLink),
+                if (access.modify)
                   _sheetTile(sheetCtx, Icons.drive_file_rename_outline,
                       loc.actionRename, _ItemAction.rename),
+                if (access.delete)
                   _sheetTile(sheetCtx, Icons.delete_outline, loc.actionDelete,
                       _ItemAction.delete),
-                ],
                 _sheetTile(sheetCtx, Icons.info_outline, loc.actionDetails,
                     _ItemAction.details),
               ],
@@ -519,18 +536,19 @@ class ItemActionsMenu extends StatelessWidget {
       tooltip: loc.browserMoreOptionsTooltip,
       onSelected: (choice) => _dispatch(context, choice),
       itemBuilder: (_) => [
-        _menuItem(_MenuChoice.share, Icons.share_outlined, loc.actionShare),
-        _menuItem(
-            _MenuChoice.download, Icons.download_outlined, loc.actionDownload),
-        if (!resource.isDir)
+        if (actions.access.share || actions.access.download)
+          _menuItem(_MenuChoice.share, Icons.share_outlined, loc.actionShare),
+        if (actions.access.download)
+          _menuItem(_MenuChoice.download, Icons.download_outlined,
+              loc.actionDownload),
+        if (!resource.isDir && actions.access.download)
           _menuItem(
               _MenuChoice.openWith, Icons.open_in_new, loc.actionOpenWith),
-        if (actions.canModify) ...[
+        if (actions.access.modify)
           _menuItem(_MenuChoice.rename, Icons.drive_file_rename_outline,
               loc.actionRename),
-          _menuItem(
-              _MenuChoice.delete, Icons.delete_outline, loc.actionDelete),
-        ],
+        if (actions.access.delete)
+          _menuItem(_MenuChoice.delete, Icons.delete_outline, loc.actionDelete),
       ],
     );
   }

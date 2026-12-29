@@ -36,11 +36,9 @@ class StatusScreen extends StatefulWidget {
   const StatusScreen({
     super.key,
     required this.client,
-    required this.user,
   });
 
   final FileBrowserClient client;
-  final FbUser? user;
 
   @override
   State<StatusScreen> createState() => _StatusScreenState();
@@ -67,7 +65,10 @@ class _StatusScreenState extends State<StatusScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(loc.statusTitle)),
       body: RefreshIndicator(
-        onRefresh: () async => setState(_load),
+        onRefresh: () {
+          setState(_load);
+          return context.read<AuthController>().refreshPermissions();
+        },
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -169,10 +170,13 @@ class _StatusScreenState extends State<StatusScreen> {
 
   Widget _userCard() {
     final loc = AppLocalizations.of(context);
-    final user = widget.user;
+    final auth = context.watch<AuthController>();
+    final user = auth.user;
+    final access = auth.permissions;
     final perms = <String>[
-      if (user?.canCreate ?? false) loc.statusPermCreate,
-      if (user?.canModify ?? false) loc.statusPermModify,
+      if (access.create) loc.statusPermCreate,
+      if (access.modify) loc.statusPermModify,
+      if (access.delete) loc.statusPermDelete,
     ];
     return Card(
       child: ListTile(
@@ -180,9 +184,13 @@ class _StatusScreenState extends State<StatusScreen> {
         title: Text(user?.username.isNotEmpty == true
             ? user!.username
             : loc.statusUnknownUser),
-        subtitle: Text(perms.isEmpty
-            ? loc.statusReadOnly
-            : loc.statusPermissions(perms.join(', '))),
+        subtitle: Text(!access.known
+            ? loc.statusPermissionsUnknown
+            : !access.view
+                ? loc.statusNoAccess
+                : perms.isEmpty
+                    ? loc.statusReadOnly
+                    : loc.statusPermissions(perms.join(', '))),
       ),
     );
   }
@@ -237,17 +245,23 @@ class _StatusScreenState extends State<StatusScreen> {
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
-          onPressed: () => auth.signOut(),
+          onPressed: () {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+            auth.signOut();
+          },
           icon: const Icon(Icons.lock_outline),
-          label: Text(widget.user != null
-              ? loc.lockWithUser(widget.user!.username)
+          label: Text(auth.user != null
+              ? loc.lockWithUser(auth.user!.username)
               : loc.actionLock),
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
               foregroundColor: Theme.of(context).colorScheme.error),
-          onPressed: () => auth.signOut(forget: true),
+          onPressed: () {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+            auth.signOut(forget: true);
+          },
           icon: const Icon(Icons.logout),
           label: Text(loc.actionSignOutForget),
         ),

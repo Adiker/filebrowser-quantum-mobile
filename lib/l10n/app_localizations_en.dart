@@ -662,6 +662,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statusUnknownUser => 'Unknown user';
 
   @override
+  String get statusPermissionsUnknown => 'Permissions unavailable';
+
+  @override
+  String get statusNoAccess => 'No access';
+
+  @override
+  String get statusPermDelete => 'delete';
+
+  @override
   String get statusReadOnly => 'Read-only';
 
   @override

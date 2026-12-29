@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
+import 'package:provider/provider.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../api/filebrowser_client.dart';
 import '../api/models.dart';
+import '../auth/auth_controller.dart';
 import 'batch_ops.dart';
 import 'breadcrumbs.dart';
 import 'error_display.dart';
@@ -30,7 +32,7 @@ class DestinationPicker extends StatefulWidget {
     this.title,
     this.confirmLabel,
     this.initialPath = '/',
-    this.canCreate = true,
+    this.operation,
     this.movingPaths = const <String>{},
   });
 
@@ -44,9 +46,8 @@ class DestinationPicker extends StatefulWidget {
 
   final String initialPath;
 
-  /// Whether to surface the 'New folder' action (gated on the user's create
-  /// permission by the caller).
-  final bool canCreate;
+  /// Null for incoming uploads. All destinations are in the same source.
+  final TransferOp? operation;
 
   /// Source folder paths of an in-flight *move* (empty for copy). Used to block
   /// self/descendant destinations.
@@ -58,19 +59,32 @@ class DestinationPicker extends StatefulWidget {
 
 class _DestinationPickerState extends State<DestinationPicker> {
   late String _path;
+  late final String? _source;
+  bool _listed = false;
   late Future<FbResource> _listing;
 
   @override
   void initState() {
     super.initState();
+    _source = widget.client.source;
     _path = widget.initialPath;
-    _listing = widget.client.listDirectory(_path);
+    _listing = _list(_path);
   }
+
+  Future<FbResource> _list(String path) async {
+    _listed = false;
+    final listing = await widget.client.listDirectory(path);
+    if (mounted && path == _path) setState(() => _listed = true);
+    return listing;
+  }
+
+  bool _sameSource(AuthController auth) =>
+      widget.client == auth.client && widget.client.source == _source;
 
   void _open(String path) {
     setState(() {
       _path = path;
-      _listing = widget.client.listDirectory(path);
+      _listing = _list(path);
     });
   }
 
@@ -105,12 +119,15 @@ class _DestinationPickerState extends State<DestinationPicker> {
     );
     if (name == null || name.isEmpty) return;
     if (!mounted) return;
+    final auth = context.read<AuthController>();
+    await auth.refreshPermissions();
+    if (!mounted || !_sameSource(auth) || !auth.permissions.create) return;
     final messenger = ScaffoldMessenger.of(context);
     final dir = p.posix.join(_path == '/' ? '' : _path, name);
     final target = dir.startsWith('/') ? dir : '/$dir';
     try {
       await widget.client.makeDirectory(target);
-      _open(_path); // refresh; the new folder is now navigable
+      if (mounted) _open(_path); // refresh; the new folder is now navigable
     } catch (e) {
       showErrorSnackBar(messenger, loc.browserCouldNotCreateFolder('$e'));
     }
@@ -119,7 +136,15 @@ class _DestinationPickerState extends State<DestinationPicker> {
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final canSelectHere = !_blocked(_path);
+    final auth = context.watch<AuthController>();
+    final access = auth.permissions;
+    final available = _listed && _sameSource(auth) && !_blocked(_path);
+    final canSelectHere = available &&
+        switch (widget.operation) {
+          TransferOp.move => access.modify,
+          TransferOp.copy => access.copy,
+          null => access.create,
+        };
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title ?? loc.destinationChooseFolder),
@@ -185,7 +210,7 @@ class _DestinationPickerState extends State<DestinationPicker> {
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              if (widget.canCreate)
+              if (available && access.create)
                 OutlinedButton.icon(
                   onPressed: _newFolder,
                   icon: const Icon(Icons.create_new_folder_outlined),
