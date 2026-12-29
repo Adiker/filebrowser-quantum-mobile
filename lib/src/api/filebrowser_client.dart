@@ -248,7 +248,8 @@ class FileBrowserClient {
     // PATCH, including permission denials. Re-read the authoritative grants.
     final status = err.response?.statusCode;
     if (wasAuthenticated &&
-        req.uri.path == _endpoint('resources').path &&
+        (req.uri.path == _endpoint('resources').path ||
+            req.uri.path == _endpoint('resources/download').path) &&
         (status == 403 || (req.method == 'PATCH' && status == 500))) {
       onAccessDenied?.call();
     }
@@ -471,7 +472,9 @@ class FileBrowserClient {
 
   /// Creates a directory (`POST /api/resources?path=&source=&isDir=true`).
   Future<void> makeDirectory(String path) async {
+    final source = _source;
     await renewIfNeeded();
+    if (_source != source) throw StateError('Source changed during operation');
     await _dio.postUri(
       _scopedUri('resources', {'path': path, 'isDir': 'true'}),
       options: _authOptions(),
@@ -479,7 +482,9 @@ class FileBrowserClient {
   }
 
   Future<void> delete(String path) async {
+    final source = _source;
     await renewIfNeeded();
+    if (_source != source) throw StateError('Source changed during operation');
     await _dio.deleteUri(
       _scopedUri('resources', {'path': path}),
       options: _authOptions(),
@@ -498,14 +503,15 @@ class FileBrowserClient {
     required bool overwrite,
     required bool keepBoth,
   }) async {
+    final source = _source;
     await renewIfNeeded();
-    final s = _source;
+    if (_source != source) throw StateError('Source changed during operation');
     await _dio.patchUri(
       _endpoint('resources'),
       data: jsonEncode({
         'action': action,
         'items': [
-          {'fromSource': s, 'fromPath': src, 'toSource': s, 'toPath': dst},
+          {'fromSource': source, 'fromPath': src, 'toSource': source, 'toPath': dst},
         ],
         'overwrite': overwrite,
         'rename': keepBoth,

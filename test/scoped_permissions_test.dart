@@ -84,6 +84,23 @@ void main() {
       expect(inverse.modify || inverse.create || inverse.delete, isFalse);
     });
 
+    test('sharing needs an explicit grant and a non-private source', () {
+      final self = _self('alice', [_scope('files')]);
+      bool shared(bool? isPrivate) => FbPermissions.fromSelf(
+        self,
+        username: 'alice',
+        source: FbSource.fromJson('files', {
+          'readOnly': false,
+          'private': isPrivate,
+        }),
+      ).share;
+      expect(shared(false), isFalse);
+      self['permissions'] = {'share': true};
+      expect(shared(null), isFalse);
+      expect(shared(true), isFalse);
+      expect(shared(false), isTrue);
+    });
+
     test('source mask stops writes without disabling downloads', () {
       final flags = parse([_scope('files', write: true)], readOnly: true);
       expect(flags.known && flags.download, isTrue);
@@ -357,8 +374,9 @@ void main() {
         auth.addListener(() {
           if (auth.permissions.known &&
               !auth.permissions.modify &&
-              !refreshed.isCompleted)
+              !refreshed.isCompleted) {
             refreshed.complete();
+          }
         });
         await expectLater(
           auth.client!.delete('/a'),
@@ -388,6 +406,27 @@ void main() {
         );
       },
     );
+
+    test('an in-flight operation cannot follow a source switch', () async {
+      await login();
+      final client = auth.client!;
+      sources['other'] = {'readOnly': false};
+      final operations = [
+        client.delete('/a'),
+        client.makeDirectory('/b'),
+        client.copy('/c', '/d'),
+        client.move('/e', '/f'),
+      ].map((op) => expectLater(op, throwsStateError)).toList();
+      final switched = auth.switchSource('other');
+      expect(auth.permissions.known, isFalse);
+      await Future.wait([...operations, switched]);
+      expect(
+        adapter.requests.where((r) => r.uri.path.endsWith('/resources')),
+        isEmpty,
+      );
+      expect(client.source, 'other');
+      expect(auth.permissions.create, isFalse);
+    });
 
     for (final change in [
       'other source',

@@ -272,6 +272,9 @@ class FbPermissions {
   // The app's destination picker stays within the selected source.
   bool get copy => download && create;
 
+  bool canUpload({required bool overwrite}) =>
+      create && (!overwrite || modify);
+
   factory FbPermissions.fromSelf(Map<String, dynamic> self,
       {required String username, required FbSource source}) {
     final scopes = self['scopes'];

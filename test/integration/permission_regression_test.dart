@@ -103,8 +103,9 @@ void main() {
 
   // Only tool/permission_fixture.py supplies these disposable test accounts.
   if (Platform.environment['FB_TEST_PERMISSIONS'] != '1' ||
-      Uri.parse(_base).host != '127.0.0.1')
+      Uri.parse(_base).host != '127.0.0.1') {
     return;
+  }
 
   test('admin grants cannot override a read-only source', () async {
     final auth = await _login('admin');
@@ -162,6 +163,50 @@ void main() {
       await expectLater(client.makeDirectory('/forbidden'), _http(403));
       await expectLater(client.delete('/alpha.txt'), _http(403));
       expect(await client.resourceExists('/alpha.txt'), isTrue);
+    },
+  );
+
+  test(
+    'active session loses writes after a real revocation and renewal',
+    () async {
+      final auth = await _login('reader');
+      final admin = (await _login('admin')).client!;
+      final client = auth.client!;
+      await auth.switchSource('vault');
+      expect(auth.permissions.create, isFalse);
+      final api = Dio(
+        BaseOptions(followRedirects: false, headers: admin.authHeaders),
+      );
+      final user = '$_base/api/users?username=reader';
+      final data = (await api.get<Map<String, dynamic>>(user)).data!;
+      final scopes = data['scopes'] as List;
+      final vault = scopes.firstWhere((s) => s['name'] == 'vault') as Map;
+      Future<void> allowCreation(bool grant) async {
+        vault['permissions']['create'] = grant;
+        await api.patch<void>(
+          user,
+          data: {
+            'which': ['scopes'],
+            'data': {'scopes': scopes},
+          },
+          options: Options(headers: {'X-Password': 'admin12345'}),
+        );
+      }
+
+      await allowCreation(true);
+      try {
+        await auth.refreshPermissions();
+        expect(auth.permissions.create, isTrue);
+        await client.makeDirectory('/granted-$stamp');
+      } finally {
+        await allowCreation(false);
+      }
+      await client.ensureFreshSession(margin: const Duration(days: 365));
+      expect(auth.client, same(client));
+      expect(auth.permissions.known, isTrue);
+      expect(auth.permissions.create, isFalse);
+      await expectLater(client.makeDirectory('/revoked-$stamp'), _http(403));
+      await auth.switchSource('files');
     },
   );
 

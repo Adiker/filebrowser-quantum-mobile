@@ -68,8 +68,9 @@ class ItemActions {
   /// (folders arrive as a server-built zip).
   Future<void> download(BuildContext context, FbResource item) async {
     final loc = AppLocalizations.of(context);
+    final target = auth.target;
     final choice = await chooseSaveLocation(context);
-    if (choice == null || !context.mounted) return;
+    if (choice == null || !context.mounted || auth.target != target) return;
     final messenger = ScaffoldMessenger.of(context);
     final token = await _freshToken();
     if (token == null) {
@@ -192,6 +193,7 @@ class ItemActions {
   Future<void> showShareChooser(
       BuildContext context, List<FbResource> items) async {
     if (items.isEmpty) return;
+    final target = auth.target;
     final options = shareOptionsFor(items);
     final method = await showModalBottomSheet<_ShareMethod>(
       context: context,
@@ -242,7 +244,7 @@ class ItemActions {
         );
       },
     );
-    if (method == null || !context.mounted) return;
+    if (method == null || !context.mounted || auth.target != target) return;
     switch (method) {
       case _ShareMethod.link:
         await shareLink(context, items.single);
@@ -263,10 +265,11 @@ class ItemActions {
     // here (see [shareOptionsFor]) — this guard just keeps the API safe.
     if (items.isEmpty || items.any((item) => item.isDir)) return;
     final loc = AppLocalizations.of(context);
+    final target = auth.target;
     final total = items.fold<int>(0, (sum, item) => sum + item.size);
     if (total > shareSizeWarnBytes) {
       final ok = await _confirmLargeSend(context, loc, total);
-      if (!ok || !context.mounted) return;
+      if (!ok || !context.mounted || auth.target != target) return;
     }
     final messenger = ScaffoldMessenger.of(context);
     final token = await _freshToken();
@@ -279,6 +282,7 @@ class ItemActions {
     try {
       final files = <XFile>[];
       for (final item in items) {
+        if (auth.target != target || !access.download) return;
         files.add(XFile(await transfers.downloadToCache(
           downloadUrl: client.rawDownloadUri(item.path),
           token: token,
@@ -286,6 +290,7 @@ class ItemActions {
         )));
       }
       messenger.hideCurrentSnackBar();
+      if (auth.target != target || !access.download) return;
       await SharePlus.instance.share(ShareParams(files: files));
     } catch (e) {
       showErrorSnackBar(messenger, loc.shareCouldNotSend('$e'));
@@ -411,6 +416,7 @@ class ItemActions {
   /// Returns true when the chosen action changed the server, so the caller can
   /// refresh its listing.
   Future<bool> showActionsSheet(BuildContext context, FbResource item) async {
+    final target = auth.target;
     final choice = await showModalBottomSheet<_ItemAction>(
       context: context,
       builder: (sheetCtx) {
@@ -460,7 +466,9 @@ class ItemActions {
         );
       },
     );
-    if (choice == null || !context.mounted) return false;
+    if (choice == null || !context.mounted || auth.target != target) {
+      return false;
+    }
     switch (choice) {
       case _ItemAction.openWith:
         await openWith(context, item);

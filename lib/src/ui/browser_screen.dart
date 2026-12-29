@@ -375,7 +375,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
     if (!mounted ||
         selected == null ||
         selected == client.source ||
-        _auth.client != client) return;
+        _auth.client != client) {
+      return;
+    }
     try {
       final switching = _auth.switchSource(selected);
       _selection.exit();
@@ -493,6 +495,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   void _openImage(FbResource item, List<FbResource> all) {
+    if (!_auth.permissions.view) {
+      _showActions(item);
+      return;
+    }
     final images = all.where((e) => e.isImage).toList();
     var index = images.indexWhere((e) => e.path == item.path);
     // When opened from search the image may not be among [all]; show it alone.
@@ -627,6 +633,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   /// also recurses folders for free. A lone file is fetched directly (no zip).
   Future<void> _downloadSelected() async {
     if (!_auth.permissions.download) return;
+    final target = _auth.target;
     final items = _selectedResources();
     if (items.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -644,7 +651,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
       showErrorSnackBar(messenger, loc.errorSessionExpiredDownload);
       return;
     }
-    if (!mounted || !_auth.permissions.download) return;
+    if (!mounted || target != _auth.target || !_auth.permissions.download) {
+      return;
+    }
     final url = _client.rawBundleDownloadUri(_path, names, algo: 'zip');
     final base = _path == '/' ? 'files' : p.posix.basename(_path);
     _selection.exit();
@@ -774,6 +783,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
     // ignore: deprecated_member_use
     final dirPath = await FilePicker.getDirectoryPath();
     if (dirPath == null || !mounted || destination != _auth.target) return;
+    await _auth.ensureFreshSession();
+    if (!mounted || destination != _auth.target || !_auth.permissions.create) {
+      return;
+    }
     final folderName = p.basename(dirPath);
 
     // Resolve a clash on the destination folder name before walking it. Use a
@@ -816,19 +829,19 @@ class _BrowserScreenState extends State<BrowserScreen> {
         final remote = p.posix.join(
             _path == '/' ? '' : _path, effectiveFolder, p.split(rel).join('/'));
         final target = remote.startsWith('/') ? remote : '/$remote';
-        if (!mounted ||
-            destination != _auth.target ||
-            !_auth.permissions.create ||
-            (override && !_auth.permissions.modify)) {
-          return;
-        }
-        await _transfers.upload(
+        bool allowed() => mounted &&
+            destination == _auth.target &&
+            _auth.permissions.canUpload(overwrite: override);
+        if (!allowed()) return;
+        final id = await _transfers.upload(
           client: _client,
+          canStart: allowed,
           remotePath: target,
           localFilePath: entity.path,
           token: token,
           override: override,
         );
+        if (id == null) return;
         count++;
       }
     } catch (e) {
@@ -912,21 +925,21 @@ class _BrowserScreenState extends State<BrowserScreen> {
       // Reserve the chosen name so a later same-named file in this batch clashes
       // (and dedupes) against it too.
       taken.add(plan.name);
-      if (!mounted ||
-          destination != _auth.target ||
-          !_auth.permissions.create ||
-          (plan.action == UploadAction.overwrite &&
-              !_auth.permissions.modify)) {
-        return;
-      }
+      final overwrite = plan.action == UploadAction.overwrite;
+      bool allowed() => mounted &&
+          destination == _auth.target &&
+          _auth.permissions.canUpload(overwrite: overwrite);
+      if (!allowed()) return;
       final target = _childPath(destDir, plan.name);
-      await _transfers.upload(
+      final id = await _transfers.upload(
         client: _client,
+        canStart: allowed,
         remotePath: target,
         localFilePath: f.localPath,
         token: token,
-        override: plan.action == UploadAction.overwrite,
+        override: overwrite,
       );
+      if (id == null) return;
       uploaded++;
     }
     if (!mounted) return;

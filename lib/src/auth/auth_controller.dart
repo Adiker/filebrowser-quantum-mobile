@@ -218,9 +218,10 @@ class AuthController extends ChangeNotifier {
 
   /// Confirms the source the user picked on the [AuthStage.needsSource] selector.
   Future<void> selectSource(String name) async {
-    if (!_availableSources.contains(name)) return;
+    final active = _client;
+    if (active == null || !_availableSources.contains(name)) return;
     await switchSource(name);
-    if (_client?.source == name) {
+    if (_client == active && active.source == name) {
       _availableSources = const [];
       _setStage(AuthStage.authenticated);
     }

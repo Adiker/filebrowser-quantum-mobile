@@ -73,6 +73,12 @@ def run(apk):
 
     login("creator")
     status("Permissions: create")
+    tap("More options")
+    tap("Lock (creator)")
+    tap("Unlock")
+    visible("alpha.txt")
+    status("Permissions: create")
+    print("Saved login and source retained the create-only grant after unlock")
     tap("Create")
     tap("New folder")
     tap(0)

@@ -60,8 +60,9 @@ class _TransferTile extends StatelessWidget {
   final TransferRecord record;
   final TransferService transfers;
 
-  Future<void> _retry(BuildContext context) async {
+  Future<void> _continue(BuildContext context) async {
     final auth = context.read<AuthController>();
+    final target = auth.target;
     final messenger = ScaffoldMessenger.of(context);
     final loc = AppLocalizations.of(context);
     await auth.ensureFreshSession();
@@ -70,12 +71,24 @@ class _TransferTile extends StatelessWidget {
       showErrorSnackBar(messenger, loc.errorSessionExpiredRetry);
       return;
     }
-    await transfers.retry(record, token: token);
+    if (!context.mounted ||
+        target != auth.target ||
+        !transfers.canContinue(record, auth.client, auth.permissions)) {
+      return;
+    }
+    if (record.canResume) {
+      await transfers.resume(record);
+    } else {
+      await transfers.retry(record, token: token);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
+    final auth = context.watch<AuthController>();
+    final allowed = (record.canResume || record.canRetry) &&
+        transfers.canContinue(record, auth.client, auth.permissions);
     final showBar = record.isActive && record.status != TransferStatus.enqueued;
     return ListTile(
       leading: Icon(record.isUpload ? Icons.upload : Icons.download),
@@ -110,13 +123,13 @@ class _TransferTile extends StatelessWidget {
             IconButton(
               icon: const Icon(Icons.play_arrow),
               tooltip: loc.actionResume,
-              onPressed: () => transfers.resume(record),
+              onPressed: allowed ? () => _continue(context) : null,
             ),
           if (record.canRetry)
             IconButton(
               icon: const Icon(Icons.refresh),
               tooltip: loc.actionRetry,
-              onPressed: () => _retry(context),
+              onPressed: allowed ? () => _continue(context) : null,
             ),
           if (record.canCancel)
             IconButton(
