@@ -591,8 +591,10 @@ class FileBrowserClient {
       _patch('copy', src, dst, overwrite: overwrite, keepBoth: keepBoth);
 
   /// Rename [from] to [to] within the same parent directory (`action:rename`).
+  /// Quantum ignores overwrite=false on a name collision. Request a suffix
+  /// if the destination exists, including one created during the rename.
   Future<void> rename(String from, String to) =>
-      _patch('rename', from, to, overwrite: false, keepBoth: false);
+      _patch('rename', from, to, overwrite: false, keepBoth: true);
 
   /// Full-text search under [scope] for [query] in the current source.
   ///

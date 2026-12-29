@@ -8,7 +8,7 @@ Po zalogowaniu pojedyncze źródło jest wybierane automatycznie; przy kilku źr
 
 Użyj akcji elementu lub zaznacz kilka pozycji, aby je skopiować, przenieść, usunąć lub pobrać. Przy kopiowaniu i przenoszeniu dostępny jest wybór folderu docelowego. Możesz tworzyć foldery, zmieniać nazwy i sprawdzać szczegóły pliku; sumy kontrolne są obliczane na żądanie. Ekran stanu pokazuje konto, zajętość dysku i dostępne możliwości serwera.
 
-Ekran **Status** pokazuje uprawnienia do zapisu w wybranym źródle. **Read-only** oznacza, że możesz przeglądać pliki bez możliwości ich zmiany. Jeśli widzisz **Permissions unavailable**, przeciągnij ekran w dół, aby odświeżyć dane. Tworzenie i zastępowanie plików wymaga różnych uprawnień. Bez prawa do modyfikacji przy konflikcie nazw wybierz **Keep both** (zachowaj oba) lub **Skip** (pomiń).
+Ekran **Status** pokazuje uprawnienia do zapisu w wybranym źródle. **Read-only** oznacza, że możesz przeglądać pliki bez możliwości ich zmiany. Jeśli widzisz **Permissions unavailable**, przeciągnij ekran w dół, aby odświeżyć dane. Tworzenie i zastępowanie plików wymaga różnych uprawnień. Bez prawa do modyfikacji przy konflikcie nazw wybierz **Keep both** (zachowaj oba) lub **Skip** (pomiń). Jeśli podczas zmiany nazwy pliku podasz zajętą nazwę, Quantum doda do niej numer i zachowa oba pliki.
 
 ## Podgląd i udostępnianie
 

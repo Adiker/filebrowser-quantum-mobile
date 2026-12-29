@@ -319,13 +319,15 @@ void main() {
         expect(body['rename'], true);
       });
 
-      test('rename uses action=rename', () async {
+      test('rename preserves an existing destination', () async {
         final (client, adapter) = makeClient(
             (_) => MockAdapter.json({'succeeded': [], 'failed': []}));
         await client.rename('/old name', '/new name');
         final body = jsonDecode(adapter.requests.last.data as String)
             as Map<String, dynamic>;
         expect(body['action'], 'rename');
+        expect(body['overwrite'], isFalse);
+        expect(body['rename'], isTrue);
         expect((body['items'] as List).single, {
           'fromSource': 'mydisk',
           'fromPath': '/old name',

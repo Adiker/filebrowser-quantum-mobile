@@ -247,6 +247,22 @@ void main() {
     expect(await creator.client!.resourceExists('/Reports$path'), isFalse);
   });
 
+  test('rename never silently replaces a different file', () async {
+    final creator = (await _login('creator')).client!;
+    final renamer = (await _login('renamer')).client!;
+    final incoming = '/incoming-$stamp.txt';
+    final existing = '/existing-$stamp.txt';
+    await _post(creator, incoming, 'incoming');
+    await _post(creator, existing, 'original');
+    await renamer.rename(incoming, existing);
+    expect(await creator.resourceExists(incoming), isFalse);
+    expect(await creator.downloadBytes(existing), utf8.encode('original'));
+    expect(
+      await creator.downloadBytes('/existing-$stamp(1).txt'),
+      utf8.encode('incoming'),
+    );
+  });
+
   test(
     'copy and move version a conflict and require modify to replace',
     () async {

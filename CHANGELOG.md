@@ -9,6 +9,7 @@ uses the matching `## x.y.z` section of this file as the release notes.
 - Fix incorrect read-only status on Quantum 2.0.2 and 2.1.0. File actions now
   follow the selected source and account permissions. Overwrite is available
   only with permission to modify the destination.
+- Keep both files if the new name is already in use during a rename.
 - Refresh permissions after unlock, renewal and source changes. Status shows
   when permissions are unavailable. You can retry by pulling down to refresh.
 - Prevent a delayed session update from restoring an old sign-in after
