@@ -36,6 +36,7 @@ def wait_for(description, check, timeout=45):
               "Check for updates", "Update failed", "Retry", "Cancel", "Lock (admin)")
     visible = [s for s in labels if any(s in n.get("content-desc", "") for n in items)]
     print("Visible controls:", visible, "UI nodes:", len(items))
+    print([(n.get("class").split(".")[-1], n.get("bounds")) for n in items][:22])
     raise RuntimeError(f"Timed out waiting for {description}")
 
 
@@ -150,9 +151,16 @@ def main(previous, candidate):
     config = (SERVER / "config.yaml").read_text()
     credentials = [re.search(rf'{key}: "([^"]+)"', config)[1]
                    for key in ("adminUsername", "adminPassword")]
-    for i, value in enumerate([f"http://127.0.0.1:{PORT}", *credentials]):
-        tap(i)
+    # Traverse the actual form with the hardware keyboard. Android changes
+    # the visible accessibility nodes as individual Flutter fields gain focus.
+    tap(0)
+    shell("input", "text", f"http://127.0.0.1:{PORT}")
+    for value in credentials:
+        shell("input", "keyevent", "TAB")
+        time.sleep(0.5)
         shell("input", "text", value)
+    if shell("dumpsys input_method | grep -c 'mInputShown=true' || true") != "0":
+        shell("input", "keyevent", "BACK")
     tap("Continue")
     tap("Connect over HTTP")
     wait_for("successful login", login_count)

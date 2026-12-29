@@ -25,16 +25,24 @@ public final class Probe extends Instrumentation {
         Agent(Context context) { attachBaseContext(context); }
         @Override public void onBackup(ParcelFileDescriptor a, BackupDataOutput b, ParcelFileDescriptor c) {}
         @Override public void onRestore(BackupDataInput a, int b, ParcelFileDescriptor c) {}
+
+        void restore(ParcelFileDescriptor fd, long size, String domain, String filename) throws Exception {
+            // Match the Android 12 binder entry point. It resolves the domain
+            // to a canonical base before dispatching the File overload.
+            BackupAgent.class.getDeclaredMethod("onRestoreFile", ParcelFileDescriptor.class, long.class,
+                int.class, String.class, String.class, long.class, long.class)
+                .invoke(this, fd, size, BackupAgent.TYPE_FILE, domain, filename, -1L, 0L);
+        }
     }
 
     private final Map<String, File> paths = new LinkedHashMap<>();
     private boolean upgrade;
 
     private void addPaths(Context context, String prefix) {
-        paths.put(prefix + "root", new File(context.getDataDir(), "probe.dat"));
-        paths.put(prefix + "file", new File(context.getFilesDir(), "probe.dat"));
-        paths.put(prefix + "database", context.getDatabasePath("probe.db"));
-        paths.put(prefix + "sharedpref", new File(context.getDataDir(), "shared_prefs/probe.xml"));
+        paths.put(prefix + "r", new File(context.getDataDir(), "probe.dat"));
+        paths.put(prefix + "f", new File(context.getFilesDir(), "probe.dat"));
+        paths.put(prefix + "db", context.getDatabasePath("probe.db"));
+        paths.put(prefix + "sp", new File(context.getDataDir(), "shared_prefs/probe.xml"));
     }
 
     private String marker(String name) { return "QPROBE_" + name + "_END"; }
@@ -43,7 +51,7 @@ public final class Probe extends Instrumentation {
         for (String name : paths.keySet()) {
             File f = paths.get(name);
             f.getParentFile().mkdirs();
-            String text = name.endsWith("sharedpref")
+            String text = name.endsWith("sp")
                 ? "<map><string name=\"marker\">" + marker(name) + "</string></map>" : marker(name);
             Files.write(f.toPath(), text.getBytes(UTF_8));
         }
@@ -75,7 +83,7 @@ public final class Probe extends Instrumentation {
             Files.write(source.toPath(), bytes);
             Files.delete(dest.toPath());
             try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY)) {
-                agent.onRestoreFile(fd, bytes.length, dest, BackupAgent.TYPE_FILE, -1, 0);
+                agent.restore(fd, bytes.length, name, dest.getName());
             }
             if (dest.exists()) {
                 if (!Arrays.equals(Files.readAllBytes(dest.toPath()), bytes)) {
@@ -100,8 +108,8 @@ public final class Probe extends Instrumentation {
         try {
             Context context = getTargetContext();
             addPaths(context, "");
-            addPaths(context.createDeviceProtectedStorageContext(), "device_");
-            paths.put("external", new File(Objects.requireNonNull(context.getExternalFilesDir(null)), "probe.dat"));
+            addPaths(context.createDeviceProtectedStorageContext(), "d_");
+            paths.put("ef", new File(Objects.requireNonNull(context.getExternalFilesDir(null)), "probe.dat"));
             if (!upgrade) seed();
             for (String name : paths.keySet()) {
                 if (!new String(Files.readAllBytes(paths.get(name).toPath()), UTF_8).contains(marker(name))) {
@@ -109,6 +117,9 @@ public final class Probe extends Instrumentation {
                 }
             }
             result.putInt("markers", paths.size());
+            int aliases = 0;
+            for (File path : paths.values()) if (!path.equals(path.getCanonicalFile())) aliases++;
+            result.putInt("nonCanonicalPaths", aliases);
             runProbe(context, 0, result);
             runProbe(context, 1, result);
             finish(-1, result);
