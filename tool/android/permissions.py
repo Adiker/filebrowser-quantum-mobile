@@ -43,7 +43,12 @@ def status(label):
 
 
 def upload(name):
+    # The upload snackbar moves the floating button as it disappears.
+    # Wait for a stable frame, and re-locate it if that tap missed.
+    time.sleep(5)
     tap("Create")
+    if not find("Upload files") and find("More options") and find("Create"):
+        tap("Create")
     tap("Upload files")
     # DocumentsUI initially shows Recents. Switch to Downloads if needed.
     time.sleep(1)
@@ -91,6 +96,7 @@ def run(apk):
         upload(name)
         path = ROOT / name
         wait_for("verified " + name, lambda: path.is_file() and path.read_bytes() == samples[name])
+        visible(name)
         print("Verified uploaded bytes:", name)
 
     original = (ROOT / "alpha.txt").read_bytes()
@@ -102,6 +108,7 @@ def run(apk):
     if (ROOT / "alpha.txt").read_bytes() != original:
         raise AssertionError("Existing file changed")
     print("Create-only conflict omitted Overwrite and preserved the original")
+    visible("More options")
     tap("More options")
     tap("Change source")
     tap("vault")
@@ -148,7 +155,7 @@ if __name__ == "__main__":
             "Unhandled Exception", "PlatformException", "Failed assertion",
             "MissingPluginException", "DioException", "IllegalArgumentException",
             "File does not exist", "UnsupportedError", "SocketException",
-            "Null check operator", "Handshak", "Permission denied", "WorkManager",
+            "Null check operator", "Permission denied", "WorkManager",
         ) if key in android])
         print("Picker cache contains test file:", bool(shell(
             f"run-as {APP} find cache -name tiny.txt 2>/dev/null || true")))

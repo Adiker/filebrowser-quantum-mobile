@@ -179,10 +179,10 @@ void main() {
       );
       final user = '$_base/api/users?username=reader';
       final data = (await api.get<Map<String, dynamic>>(user)).data!;
-      final scopes = data['scopes'] as List;
-      final vault = scopes.firstWhere((s) => s['name'] == 'vault') as Map;
+      final scopes = (data['scopes'] as List).cast<Map<String, dynamic>>();
+      final vault = scopes.firstWhere((s) => s['name'] == 'vault');
       Future<void> allowCreation(bool grant) async {
-        vault['permissions']['create'] = grant;
+        (vault['permissions'] as Map<String, dynamic>)['create'] = grant;
         await api.patch<void>(
           user,
           data: {
