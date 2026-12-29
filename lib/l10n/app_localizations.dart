@@ -860,6 +860,72 @@ abstract class AppLocalizations {
   /// **'COPY'**
   String get errorCopyAction;
 
+  /// No description provided for @fileDetailsSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Source'**
+  String get fileDetailsSource;
+
+  /// No description provided for @fileDetailsAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Source permissions'**
+  String get fileDetailsAccess;
+
+  /// No description provided for @fileDetailsView.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get fileDetailsView;
+
+  /// No description provided for @fileDetailsItems.
+  ///
+  /// In en, this message translates to:
+  /// **'Items (including nested)'**
+  String get fileDetailsItems;
+
+  /// No description provided for @folderCalculate.
+  ///
+  /// In en, this message translates to:
+  /// **'Calculate size and count'**
+  String get folderCalculate;
+
+  /// No description provided for @folderLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder too large to calculate safely.'**
+  String get folderLimit;
+
+  /// No description provided for @folderFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the entire folder.'**
+  String get folderFailed;
+
+  /// No description provided for @swipeLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'List · Swipe left'**
+  String get swipeLeft;
+
+  /// No description provided for @swipeRight.
+  ///
+  /// In en, this message translates to:
+  /// **'List · Swipe right'**
+  String get swipeRight;
+
+  /// No description provided for @swipeActions.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick actions'**
+  String get swipeActions;
+
+  /// No description provided for @swipeOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get swipeOff;
+
   /// Shown when the modified timestamp is absent
   ///
   /// In en, this message translates to:

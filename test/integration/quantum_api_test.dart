@@ -24,6 +24,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:filebrowser_mobile/src/api/filebrowser_client.dart';
+import 'package:filebrowser_mobile/src/api/folder_stats.dart';
 import 'package:filebrowser_mobile/src/api/models.dart';
 import 'package:filebrowser_mobile/src/transfers/chunked_upload_task.dart';
 import 'package:filebrowser_mobile/src/transfers/transfer_record.dart';
@@ -106,6 +107,26 @@ void main() {
     expect(await client.resourceExists(dir), isTrue);
     final listed = await client.listDirectory(workDir);
     expect(listed.items.map((e) => e.name), contains('sub'));
+  });
+
+  test('folder totals include nested files and empty folders', () async {
+    final dir = p('measure');
+    await client.makeDirectory(dir);
+    await client.makeDirectory('$dir/nested');
+    await client.makeDirectory('$dir/empty');
+    await upload('$dir/nested/report.txt', utf8.encode('abc'));
+    await upload('$dir/file.txt', utf8.encode('hello'));
+    // Quantum can report allocated blocks instead of content lengths.
+    final root = await client.listDirectory(dir);
+    final nested = await client.listDirectory('$dir/nested');
+    final expected =
+        root.items.singleWhere((item) => item.name == 'file.txt').size +
+        nested.items.single.size;
+    expect(expected, greaterThan(0));
+    expect(await measureFolder(client, dir, CancelToken()), (
+      count: 4,
+      bytes: expected,
+    ));
   });
 
   test('upload then download round-trips the bytes', () async {

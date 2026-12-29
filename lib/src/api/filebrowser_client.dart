@@ -343,10 +343,13 @@ class FileBrowserClient {
   }
 
   /// Lists a directory. [path] is source-relative (`/` is the source root).
-  Future<FbResource> listDirectory(String path) async {
+  Future<FbResource> listDirectory(String path, {CancelToken? cancelToken}) async {
+    final revision = sourceRevision;
     await renewIfNeeded();
+    if (revision != sourceRevision) throw const SessionExpiredException();
     final resp = await _dio.getUri(
       _scopedUri('resources', {'path': path}),
+      cancelToken: cancelToken,
       options: _authOptions(),
     );
     final data = resp.data;
@@ -374,10 +377,13 @@ class FileBrowserClient {
   ///
   /// The resources endpoint returns the file metadata with a `checksums` map
   /// when asked for one; we return the hex digest for [algo].
-  Future<String> checksum(String path, {String algo = 'sha256'}) async {
+  Future<String> checksum(String path, {String algo = 'sha256', CancelToken? cancelToken}) async {
+    final revision = sourceRevision;
     await renewIfNeeded();
+    if (revision != sourceRevision) throw const SessionExpiredException();
     final resp = await _dio.getUri(
       _scopedUri('resources', {'path': path, 'checksum': algo}),
+      cancelToken: cancelToken,
       options: _authOptions(),
     );
     final map = _asMap(resp.data);
