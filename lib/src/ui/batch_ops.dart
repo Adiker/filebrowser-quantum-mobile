@@ -124,7 +124,7 @@ Future<BatchResult> runTransferBatch({
 
     final target = destinationPath(item.path, destDir);
     var overwrite = false;
-    var keepBoth = false;
+
     try {
       if (await client.resourceExists(target)) {
         final choice = await onConflict(item, target);
@@ -143,7 +143,7 @@ Future<BatchResult> runTransferBatch({
             }
             overwrite = true;
           case ConflictChoice.keepBoth:
-            keepBoth = true;
+            break;
         }
       }
 
@@ -151,10 +151,10 @@ Future<BatchResult> runTransferBatch({
       // Quantum PATCH may replace an existing destination even with
       // overwrite=false. Ask for server-side versioning to protect against
       // another client creating the target after our existence probe.
-      if (canReplace?.call() == false) {
-        if (overwrite) return BatchResult(results, aborted: true);
-        keepBoth = true;
+      if (overwrite && canReplace?.call() == false) {
+        return BatchResult(results, aborted: true);
       }
+      final keepBoth = !overwrite;
       if (op == TransferOp.move) {
         await client.move(item.path, target,
             overwrite: overwrite, keepBoth: keepBoth);

@@ -17,6 +17,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'support/l10n.dart';
 import 'support/mock_adapter.dart';
 
+class _DelayedStore extends SecureStore {
+  Completer<void>? pause;
+  final started = Completer<void>();
+
+  @override
+  Future<void> saveJwt(String jwt) async {
+    if (pause != null) {
+      final blocked = pause!;
+      pause = null;
+      started.complete();
+      await blocked.future;
+    }
+    await super.saveJwt(jwt);
+  }
+}
+
 class _NoBiometrics extends LocalAuthentication {
   @override
   Future<bool> isDeviceSupported() async => false;
@@ -167,7 +183,7 @@ void main() {
   group('session transitions', () {
     late AuthController auth;
     late MockAdapter adapter;
-    late SecureStore store;
+    late _DelayedStore store;
     late PreferencesStore prefs;
     late Map<String, dynamic> profile;
     late Map<String, Object> sources;
@@ -177,6 +193,8 @@ void main() {
     Completer<void>? started;
     late bool resourceDenied;
     late bool requireRenewal;
+    Completer<ResponseBody>? renewal;
+    late Completer<void> renewing;
 
     Future<void> login([String username = 'alice']) => auth.beginSetup(
       baseUrl: 'https://test.invalid/fb',
@@ -188,11 +206,13 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       FlutterSecureStorage.setMockInitialValues({});
       prefs = await PreferencesStore.create();
-      store = SecureStore();
+      store = _DelayedStore();
       delayed = null;
       started = null;
       resourceDenied = false;
       requireRenewal = false;
+      renewal = null;
+      renewing = Completer<void>();
       profile = _self('alice', [_scope('files', write: true), _scope('other')]);
       sources = {
         'files': {'readOnly': false},
@@ -204,6 +224,8 @@ void main() {
           case '/fb/api/auth/login':
             return MockAdapter.text(token);
           case '/fb/api/auth/renew':
+            if (!renewing.isCompleted) renewing.complete();
+            if (renewal != null) return renewal!.future;
             return MockAdapter.text(_token('renewed'));
           case '/fb/api/settings':
             return MockAdapter.json({}, status: 403);
@@ -427,6 +449,97 @@ void main() {
       expect(client.source, 'other');
       expect(auth.permissions.create, isFalse);
     });
+
+    for (final action in ['lock', 'forget', 'switch account']) {
+      test('delayed JWT write cannot outlive $action', () async {
+        await login();
+        final blocked = store.pause = Completer<void>();
+        final refresh = auth.client!.ensureFreshSession(
+          margin: const Duration(days: 1),
+        );
+        await store.started.future;
+        token = _token('bob');
+        profile = _self('bob', [_scope('files')]);
+        final change = action == 'switch account'
+            ? login('bob')
+            : auth.signOut(forget: action == 'forget');
+        await pumpEventQueue();
+        blocked.complete();
+        await Future.wait([refresh, change]);
+        if (action == 'switch account') {
+          expect(await store.readJwt(), token);
+          expect(auth.user?.username, 'bob');
+          expect(auth.permissions.create, isFalse);
+        } else {
+          expect(await store.readJwt(), isNull);
+          expect(await store.hasCredentials, action != 'forget');
+        }
+      });
+    }
+
+    test(
+      'parallel token refreshes share one exchange and profile read',
+      () async {
+        await login();
+        final client = auth.client!;
+        renewal = Completer<ResponseBody>();
+        final refreshes = List.generate(
+          3,
+          (_) => client.ensureFreshSession(margin: const Duration(days: 1)),
+        );
+        await renewing.future;
+        await pumpEventQueue();
+        renewal!.complete(MockAdapter.text(_token('new')));
+        await Future.wait(refreshes);
+        expect(
+          adapter.requests.where((r) => r.uri.path.endsWith('/renew')),
+          hasLength(1),
+        );
+        expect(
+          adapter.requests.where((r) => r.uri.path.endsWith('/users')),
+          hasLength(2),
+        );
+        expect(client.token, await store.readJwt());
+      },
+    );
+
+    for (final action in ['switch', 'switch back', 'forget', 'revoke modify']) {
+      test(
+        'no stale copy overwrite replay after $action during 401 renewal',
+        () async {
+          await login();
+          final client = auth.client!;
+          renewal = Completer<ResponseBody>();
+          requireRenewal = true;
+          final operation = expectLater(
+            client.copy('/a', '/b', overwrite: true),
+            throwsA(isA<DioException>()),
+          );
+          await renewing.future;
+          if (action == 'forget') {
+            await auth.signOut(forget: true);
+          } else if (action == 'revoke modify') {
+            final scope = _scope('files', write: true);
+            (scope['permissions'] as Map)['modify'] = false;
+            profile = _self('alice', [scope]);
+          } else {
+            sources['other'] = {'readOnly': false};
+            await auth.switchSource('other');
+            if (action == 'switch back') await auth.switchSource('files');
+          }
+          renewal!.complete(MockAdapter.text(_token('new')));
+          await operation;
+          expect(
+            adapter.requests.where((r) => r.method == 'PATCH'),
+            hasLength(1),
+          );
+          if (action == 'forget') {
+            expect(await store.readJwt(), isNull);
+            expect(client.token, isNull);
+          }
+        },
+      );
+    }
 
     for (final change in [
       'other source',

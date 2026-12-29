@@ -77,21 +77,30 @@ class AuthController extends ChangeNotifier {
 
   /// Capture before displaying a dialog. Its result only applies to that
   /// session and source, even if another account has the same file names.
-  ({FileBrowserClient? client, String? source}) get target =>
-      (client: client, source: client?.source);
+  ({FileBrowserClient? client, String? source, int? revision}) get target =>
+      (client: client, source: client?.source, revision: client?.sourceRevision);
 
   int _session = 0;
   int _lookup = 0;
   Future<void>? _freshness;
+
+  // A plugin write already in flight cannot be cancelled by a session
+  // counter. Order it before a lock, a wipe or the next account's credentials.
+  Future<void> _writes = Future<void>.value();
+
+  Future<void> _persist(Future<void> Function() write) {
+    final result = _writes.then((_) => write());
+    // The caller receives the error. A failed write must not block a wipe.
+    _writes = result.catchError((Object _) {});
+    return result;
+  }
 
   // Detach callbacks before any asynchronous login, lock or account switch.
   int _resetSession() {
     _session++;
     _freshness = null;
     _lookup++;
-    _client?.onTokenChanged = null;
-    _client?.onSessionExpired = null;
-    _client?.onAccessDenied = null;
+    _client?.endSession();
     _client = null;
     _user = null;
     _availableSources = const [];
@@ -112,6 +121,7 @@ class AuthController extends ChangeNotifier {
   Future<void> bootstrap() async {
     final session = _resetSession();
     _setStage(AuthStage.busy);
+    await _writes;
     final saved = await _store.hasCredentials;
     if (session != _session) return;
     _stage = saved ? AuthStage.locked : AuthStage.needsSetup;
@@ -120,6 +130,7 @@ class AuthController extends ChangeNotifier {
 
   Future<bool> hasHttpConsent(String baseUrl) async {
     final normalized = FileBrowserClient(baseUrl: baseUrl).baseUrl;
+    await _writes;
     return _store.hasHttpConsent(normalized);
   }
 
@@ -139,6 +150,8 @@ class AuthController extends ChangeNotifier {
       _fail('Invalid server URL: ${_friendly(e)}', AuthStage.needsSetup);
       return;
     }
+    await _writes;
+    if (session != _session) return;
     if (Uri.parse(normalized).scheme == 'http' &&
         !confirmHttp &&
         !await _store.hasHttpConsent(normalized)) {
@@ -147,14 +160,16 @@ class AuthController extends ChangeNotifier {
           AuthStage.needsSetup);
       return;
     }
-    if (Uri.parse(normalized).scheme == 'http') {
-      await _store.setHttpConsent(normalized);
-    }
     if (session != _session) return;
-    await _store.save(
-        baseUrl: normalized, username: username, password: password);
-    if (session != _session) return;
-    await _store.clearJwt();
+    await _persist(() async {
+      // Never leave the previous JWT alongside partially updated credentials.
+      await _store.clearJwt();
+      if (Uri.parse(normalized).scheme == 'http') {
+        await _store.setHttpConsent(normalized);
+      }
+      await _store.save(
+          baseUrl: normalized, username: username, password: password);
+    });
     if (session != _session) return;
     await _loginAndSelectSource(normalized, username, password,
         onFailure: AuthStage.needsSetup);
@@ -179,6 +194,8 @@ class AuthController extends ChangeNotifier {
           return false;
         }
       }
+      await _writes;
+      if (session != _session) return false;
       final creds = await _store.read();
       if (session != _session) return false;
       if (creds == null) {
@@ -234,7 +251,10 @@ class AuthController extends ChangeNotifier {
     _freshness = null;
     active.setSource(name);
     // Invalidate the previous source immediately, before storage or network I/O.
-    await Future.wait([refreshPermissions(), _prefs.setSourceName(name)]);
+    await Future.wait([
+      refreshPermissions(),
+      _persist(() => _prefs.setSourceName(name)),
+    ]);
   }
 
   /// Re-read both the source mask and the current account. Discard older
@@ -269,13 +289,15 @@ class AuthController extends ChangeNotifier {
   Future<void> signOut({bool forget = false}) async {
     final session = _resetSession();
     _setStage(AuthStage.busy);
-    if (forget) {
-      await _store.clear();
-      await _prefs.setSourceName(null);
-      await _onForget?.call();
-    } else {
-      await _store.clearJwt();
-    }
+    await _persist(() async {
+      if (forget) {
+        await _store.clear();
+        await _prefs.setSourceName(null);
+        await _onForget?.call();
+      } else {
+        await _store.clearJwt();
+      }
+    });
     if (session == _session) {
       _setStage(forget ? AuthStage.needsSetup : AuthStage.locked);
     }
@@ -343,7 +365,8 @@ class AuthController extends ChangeNotifier {
       if (session != _session) return;
       _wireClient(client);
       _user = user;
-      await _store.saveJwt(client.token!);
+      final token = client.token!;
+      await _persist(() => _store.saveJwt(token));
       if (session == _session) await _resolveSource(client);
     } catch (e) {
       if (session != _session) return;
@@ -371,7 +394,9 @@ class AuthController extends ChangeNotifier {
         sources[saved] ?? (sources.length == 1 ? sources.values.single : null);
     if (selected != null) {
       client.setSource(selected.name);
-      if (selected.name != saved) await _prefs.setSourceName(selected.name);
+      if (selected.name != saved) {
+        await _persist(() => _prefs.setSourceName(selected.name));
+      }
       if (_client != client) return;
       await refreshPermissions(sourceInfo: selected);
     } else if (sources.isNotEmpty) {
@@ -384,9 +409,13 @@ class AuthController extends ChangeNotifier {
 
   void _wireClient(FileBrowserClient client) {
     _client = client;
+    client.canReplace = () => _client == client && permissions.modify;
     client.onTokenChanged = (token) async {
       if (_client != client) return;
-      await Future.wait([_store.saveJwt(token), refreshPermissions()]);
+      await Future.wait([
+        _persist(() => _store.saveJwt(token)),
+        refreshPermissions(),
+      ]);
     };
     client.onAccessDenied = () => unawaited(refreshPermissions());
     client.onSessionExpired = _handleSessionExpired;
@@ -398,7 +427,7 @@ class AuthController extends ChangeNotifier {
     final resolving = _stage == AuthStage.busy;
     final session = _resetSession();
     _setStage(AuthStage.busy);
-    await _store.clearJwt();
+    await _persist(_store.clearJwt);
     if (session != _session) return;
     if (resolving) {
       _setStage(AuthStage.locked);

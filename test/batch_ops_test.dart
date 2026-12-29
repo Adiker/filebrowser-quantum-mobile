@@ -110,7 +110,8 @@ void main() {
       expect(ps, hasLength(2));
       expect(ps.every((r) => body(r)['action'] == 'copy'), isTrue);
       expect(ps.every((r) => body(r)['overwrite'] == false), isTrue);
-      expect(ps.every((r) => body(r)['rename'] == false), isTrue);
+      // Protect even writable destinations from a collision after the probe.
+      expect(ps.every((r) => body(r)['rename'] == true), isTrue);
       expect(ps.map((r) => item0(r)['toPath']),
           containsAll(['/dest/x.txt', '/dest/y.txt']));
     });

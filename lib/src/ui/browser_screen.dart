@@ -748,11 +748,17 @@ class _BrowserScreenState extends State<BrowserScreen> {
   /// batch. Returns null to abort the remainder.
   Future<ConflictChoice?> _resolveConflict(
       FbResource item, String targetPath) async {
-    if (_bulkConflictChoice != null) return _bulkConflictChoice;
-    final decision = await _promptConflict(item.name);
-    if (decision == null) return null;
-    if (decision.applyAll) _bulkConflictChoice = decision.choice;
-    return decision.choice;
+    var choice = _bulkConflictChoice;
+    if (choice == null) {
+      final decision = await _promptConflict(item.name);
+      if (decision == null || !mounted) return null;
+      choice = decision.choice;
+      if (decision.applyAll) _bulkConflictChoice = choice;
+    }
+    if (choice == ConflictChoice.overwrite && mounted) {
+      await _auth.refreshPermissions();
+    }
+    return choice;
   }
 
   Future<void> _upload() async {
