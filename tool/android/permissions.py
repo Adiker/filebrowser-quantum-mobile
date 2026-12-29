@@ -1,0 +1,132 @@
+"""Drive a debug build through Android UI on the disposable CI emulator."""
+
+import os
+import sys
+import time
+
+from upgrade import APP, PORT, SERVER, adb, find, launch, nodes, shell, tap, wait_for
+
+ROOT = SERVER / "fbdata" / "Documents"
+
+
+def visible(label):
+    wait_for(label, lambda: find(label))
+
+
+def back():
+    shell("input", "keyevent", "BACK")
+    time.sleep(0.6)
+
+
+def login(name):
+    launch()
+    tap(0)
+    shell("input", "text", "http://127.0.0.1:" + PORT)
+    for value in (name, "admin12345"):
+        shell("input", "keyevent", "TAB")
+        time.sleep(0.5)
+        shell("input", "text", value)
+    tap("Continue")
+    tap("Connect over HTTP")
+    tap("files")
+    visible("alpha.txt")
+    print("Logged in through the form with nested source root:", name)
+
+
+def status(label):
+    tap("More options")
+    tap("Status")
+    visible(label)
+    print("Verified Status:", label)
+    back()
+
+
+def upload(name):
+    tap("Create")
+    tap("Upload files")
+    # DocumentsUI initially shows Recents. Switch to Downloads if needed.
+    time.sleep(1)
+    if not find(name) and find("Show roots"):
+        tap("Show roots")
+        tap("Downloads")
+    tap(name)
+    print("Selected file from Android picker:", name)
+
+
+def run(apk):
+    adb("reverse", "tcp:" + PORT, "tcp:" + PORT)
+    adb("install", "--no-incremental", "-g", apk)
+    samples = {"alpha.txt": b"replacement\n", "tiny.txt": b"small binary POST\n",
+               "large.bin": b"Q" * (10 * 1024 * 1024 + 137)}
+    for name, data in samples.items():
+        local = SERVER / name
+        local.write_bytes(data)
+        remote = "/sdcard/Download/" + name
+        adb("push", local, remote)
+        shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+              "-d", "file://" + remote)
+
+    login("creator")
+    status("Permissions: create")
+    tap("Create")
+    tap("New folder")
+    tap(0)
+    shell("input", "text", "CreatedByUI")
+    tap("Create")
+    wait_for("new folder on server", (ROOT / "CreatedByUI").is_dir)
+    print("Created a folder under the scoped root")
+
+    for name in ("tiny.txt", "large.bin"):
+        upload(name)
+        path = ROOT / name
+        wait_for("verified " + name, lambda: path.is_file() and path.read_bytes() == samples[name])
+        print("Verified uploaded bytes:", name)
+
+    original = (ROOT / "alpha.txt").read_bytes()
+    upload("alpha.txt")
+    visible("Keep both")
+    if find("Overwrite"):
+        raise AssertionError("Unexpected overwrite option for create-only account")
+    tap("Skip")
+    if (ROOT / "alpha.txt").read_bytes() != original:
+        raise AssertionError("Existing file changed")
+    print("Create-only conflict omitted Overwrite and preserved the original")
+    tap("More options")
+    tap("Change source")
+    tap("vault")
+    status("Read-only")
+    visible("More options")
+    if find("Create"):
+        raise AssertionError("Unexpected create action on read-only source")
+    print("Read-only source has no Create button")
+
+    # A separate profile with modify can replace the same synthetic file.
+    adb("uninstall", APP)
+    adb("install", "--no-incremental", "-g", apk)
+    login("writer")
+    status("Permissions: create, modify, delete")
+    upload("alpha.txt")
+    tap("Overwrite")
+    wait_for("verified overwrite", lambda: (ROOT / "alpha.txt").read_bytes() == samples["alpha.txt"])
+    print("Verified explicit overwrite on writable account")
+
+
+if __name__ == "__main__":
+    if (os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or
+            os.getenv("ANDROID_SERIAL") != "emulator-5554" or
+            os.getenv("FB_TEST_PERMISSIONS") != "1" or
+            shell("getprop ro.kernel.qemu") != "1" or
+            shell("pm", "list", "packages", APP)):
+        raise RuntimeError("Expected a fresh disposable CI emulator and synthetic server")
+    try:
+        run(sys.argv[1])
+    except Exception:
+        # Diagnostic labels are synthetic and allowlisted, never dump a form.
+        labels = ["Create", "New folder", "Overwrite", "Upload files", "Allow",
+                  "Downloads", "Recent", "Show roots", "alpha.txt", "tiny.txt",
+                  "large.bin", "Open", "Select", "files", "vault", "Read-only",
+                  "Permissions unavailable", "Choose a source", "Keep both"]
+        ui = nodes()
+        print("Test controls:", [k for k in labels if any(
+            k in (n.get("text", "") + n.get("content-desc", "")) for n in ui)])
+        raise

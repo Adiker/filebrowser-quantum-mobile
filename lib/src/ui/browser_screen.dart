@@ -781,12 +781,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Future<void> _upload() async {
     final target = _auth.target;
     final result = await FilePicker.pickFiles();
-    if (result.isEmpty ||
-        !mounted ||
-        target != _auth.target ||
-        !_auth.permissions.create) {
-      return;
-    }
+    if (result.isEmpty || !mounted || target != _auth.target) return;
     final pending = [
       for (final f in result)
         if (f.path != null) (localPath: f.path!, name: f.name),
@@ -899,7 +894,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   /// `override=true` only for an explicit overwrite.
   Future<void> _uploadFilesToDir(
       List<({String localPath, String name})> files, String destDir) async {
-    if (files.isEmpty || !_auth.permissions.create) return;
+    if (files.isEmpty) return;
     final destination = _auth.target;
     final messenger = ScaffoldMessenger.of(context);
     final loc = _loc;
