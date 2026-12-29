@@ -28,7 +28,7 @@ The [manifest](android/app/src/main/AndroidManifest.xml) sets `allowBackup="fals
 - `sharedpref` covers UI preferences and the default `flutter_secure_storage` 11.2.0 files `shared_prefs/FlutterSecureStorage.xml` and `shared_prefs/FlutterSecureKeyStorage.xml` for encrypted values and wrapped key material.
 - App-specific `external` and the four device-protected domains are excluded regardless of current use. Android already skips cache and no-backup directories. Shared Downloads and other user exports are outside the app's backup policy.
 
-CI checks the declarations in source and the debug APK. This cannot establish how an OEM migrates data or prove that an installed update preserves state. See [device checks](CONTRIBUTING.md#android-backup-checks).
+CI checks the declarations in source and the debug APK. The release workflow checks the signed APK before publication, resolving the compiled XML through the resource table even when its filename is shortened. These checks cannot establish how an OEM migrates data or prove that an installed update preserves state. See [device checks](CONTRIBUTING.md#android-backup-checks).
 
 ## Server API
 

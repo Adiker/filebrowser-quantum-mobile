@@ -19,7 +19,7 @@ Format changed Dart files with `dart format` and keep `flutter analyze` clean. A
 
 ## Android backup checks
 
-Run `python3 tool/check_android_backup.py` for the source policy. After `flutter build apk --debug`, pass `build/app/outputs/flutter-apk/app-debug.apk` to the same script to check the packaged manifest, resource reference and exclusions as CI does. Set `ANDROID_HOME` to the SDK with command-line tools and build tools installed.
+Run `python3 tool/check_android_backup.py` for the source policy and `python3 -m unittest discover -s tool -p test_android_backup.py` for the checker tests. Pass a debug or release APK path to the checker to verify its packaged manifest, resource reference and exclusions. Set `ANDROID_HOME` to the SDK with command-line tools and build tools installed. The release workflow checks the signed APK and records its SHA-256 before publication.
 
 On disposable Android 12+ test devices, use synthetic files and preferences only. Place a distinct marker in each of the nine [domains](ARCHITECTURE.md#android-backup-policy). Check that an in-place install of a higher-version APK signed with the same test key retains them. Separately test cloud restore and device transfer to clean destinations. Verify that transfer works for a backup-enabled control app and that none of the excluded markers arrive. A skipped backup alone cannot verify the rules or another manufacturer's migration tool. Never use a real account or release key for these checks.
 

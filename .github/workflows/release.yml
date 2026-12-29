@@ -54,7 +54,8 @@ jobs:
       - name: Check whether tag already exists
         id: exists
         run: |
-          if [ "${{ inputs.publish }}" = "true" ] && git ls-remote --exit-code --tags origin "refs/tags/${{ steps.version.outputs.tag }}" >/dev/null; then
+          existing="$(git ls-remote --tags origin "refs/tags/${{ steps.version.outputs.tag }}")"
+          if [ "${{ inputs.publish }}" = "true" ] && [ -n "$existing" ]; then
             echo "released=true" >> "$GITHUB_OUTPUT"
             echo "tag ${{ steps.version.outputs.tag }} already exists — nothing to do"
           else
@@ -131,6 +132,7 @@ jobs:
       - name: Verify APK is release-signed
         if: steps.exists.outputs.released == 'false'
         run: |
+          set -euo pipefail
           # apksigner prints the signer cert; a debug-signed APK has CN=Android Debug.
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
           "$apksigner" verify --print-certs \
@@ -140,12 +142,21 @@ jobs:
             exit 1
           fi
 
+      - name: Verify signed APK backup policy and record SHA-256
+        if: steps.exists.outputs.released == 'false'
+        run: |
+          set -euo pipefail
+          apk="filebrowser-mobile-${{ steps.version.outputs.tag }}.apk"
+          python3 tool/check_android_backup.py "$apk"
+          sha256sum "$apk" | tee /tmp/release.sha256 >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify package and previous stable release
         if: steps.exists.outputs.released == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           RELEASE_VERSION: ${{ steps.version.outputs.name }}
+          RELEASE_FULL: ${{ steps.version.outputs.full }}
           PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
@@ -156,7 +167,7 @@ jobs:
           [[ "$badging" == *"name='com.adiker.filebrowser_quantum_mobile'"* ]]
           [[ "$badging" == *"versionName='$RELEASE_VERSION'"* ]]
           code="$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<< "$badging")"
-          [[ -n "$code" ]]
+          [[ "$code" == "${RELEASE_FULL##*+}" ]]
           previous="$(gh api repos/${{ github.repository }}/releases/latest --jq .tag_name)"
           if [[ "$previous" != "$RELEASE_TAG" ]]; then
             gh release download "$previous" --pattern "filebrowser-mobile-${previous}.apk" --dir /tmp/previous-release
@@ -207,6 +218,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          sha256sum --check /tmp/release.sha256
           gh release create "${{ steps.version.outputs.tag }}" \
             "filebrowser-mobile-${{ steps.version.outputs.tag }}.apk" \
             --target "$GITHUB_SHA" \

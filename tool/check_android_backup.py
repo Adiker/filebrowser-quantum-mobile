@@ -1,4 +1,4 @@
-"""Check the Android backup opt-out in source and, optionally, a debug APK."""
+"""Check the Android backup opt-out in source and, optionally, a built APK."""
 
 import os
 from pathlib import Path
@@ -46,6 +46,24 @@ def check_rules(root):
             raise SystemExit(f"{section.tag}: missing exclusions for {sorted(missing)}")
 
 
+def packaged_policy(resources):
+    # Release builds shorten paths (e.g. res/4j.xml). Follow the unique
+    # unqualified file in the resource table, including in debug builds.
+    entries = re.findall(
+        r"^ +resource (0x[0-9a-f]+) xml/data_extraction_rules[ \t]*\n"
+        r"((?: +\([^\n]*\n?)+)",
+        resources,
+        re.MULTILINE,
+    )
+    if len(entries) != 1:
+        raise SystemExit("Expected one xml/data_extraction_rules resource")
+    resource_id, values = entries[0]
+    match = re.fullmatch(r"\(\) \(file\) (res/\S+\.xml) type=XML", values.strip())
+    if not match:
+        raise SystemExit("Expected a single unqualified backup policy file")
+    return "@ref/" + resource_id, match.group(1)
+
+
 def check_apk(apk):
     sdk = Path(os.environ["ANDROID_HOME"])
     analyzer = sdk / "cmdline-tools/latest/bin/apkanalyzer"
@@ -64,18 +82,12 @@ def check_apk(apk):
     # apkanalyzer prints compiled XML references as @ref/0x..., so match
     # the actual resource ID instead of accepting an arbitrary XML reference.
     resources = subprocess.check_output([aapt, "dump", "resources", apk], text=True)
-    match = re.search(r"resource (0x[0-9a-f]+) xml/data_extraction_rules\b", resources)
-    if not match:
-        raise SystemExit("Missing XML resource in APK")
-    check_manifest(manifest, "@ref/" + match.group(1))
+    reference, filename = packaged_policy(resources)
+    check_manifest(manifest, reference)
     with ZipFile(apk) as archive:
-        variants = [
-            name for name in archive.namelist()
-            if re.fullmatch(r"res/xml[^/]*/data_extraction_rules\.xml", name)
-        ]
-        if variants != [RULES]:
-            raise SystemExit(f"Expected a single unqualified backup policy, got {variants}")
-    check_rules(read_xml("resources", "xml", "--file", RULES))
+        if archive.namelist().count(filename) != 1:
+            raise SystemExit(f"Missing or duplicate backup policy file: {filename}")
+    check_rules(read_xml("resources", "xml", "--file", filename))
 
 
 if __name__ == "__main__":
