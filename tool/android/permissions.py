@@ -1,11 +1,12 @@
-"""Drive a debug build through Android UI on the disposable CI emulator."""
+"""Exercise file permissions on a fresh debug install or a signed in-place upgrade."""
 
 import os
 import re
 import sys
 import time
 
-from upgrade import APP, PORT, SERVER, adb, find, launch, nodes, shell, tap, wait_for
+from upgrade import (APP, PORT, SERVER, adb, find, launch, login_count, nodes,
+                     shell, tap, wait_for)
 
 ROOT = SERVER / "fbdata" / "Documents"
 
@@ -64,9 +65,39 @@ def upload(name):
     print("Selected file from Android picker:", name)
 
 
-def run(apk):
+def install_profile(name, apk, previous):
+    adb("install", "--no-incremental", "-g", previous or apk)
+    login(name)
+    if not previous:
+        return
+    if os.environ["PREVIOUS"] == "v0.7.2":
+        # The old parser reports read-only for both writable accounts.
+        status("Read-only")
+    # Unlike explicit Lock, updating while signed in preserves the JWT.
+    # This also requires the selected source to survive in preferences.
+    before = login_count()
+    adb("install", "--no-incremental", "-r", apk)
+    launch()
+    tap("Unlock")
+    visible("alpha.txt")
+    if login_count() != before:
+        raise AssertionError("Expected reuse of the valid saved session")
+    print("Verified signed upgrade with cached session and saved source:", name)
+
+
+def read_only_source(name):
+    tap("More options")
+    tap("Change source")
+    tap(name)
+    status("Read-only")
+    visible("More options")
+    if find("Create"):
+        raise AssertionError("Unexpected create action on read-only source")
+    print("Read-only source has no Create button:", name)
+
+
+def run(apk, previous=None):
     adb("reverse", "tcp:" + PORT, "tcp:" + PORT)
-    adb("install", "--no-incremental", "-g", apk)
     samples = {"alpha.txt": b"replacement\n", "tiny.txt": b"small binary POST\n",
                "large.bin": b"Q" * (10 * 1024 * 1024 + 137)}
 
@@ -81,12 +112,14 @@ def run(apk):
     for name, data in samples.items():
         stage_file(name, data)
 
-    login("creator")
+    install_profile("creator", apk, previous)
     status("Permissions: create")
+    before = login_count()
     tap("More options")
     tap("Lock (creator)")
     tap("Unlock")
     visible("alpha.txt")
+    wait_for("new login after Lock", lambda: login_count() > before)
     status("Permissions: create")
     print("Saved login and source retained the create-only grant after unlock")
     tap("Create")
@@ -129,19 +162,11 @@ def run(apk):
             raise AssertionError("Skip must leave the original untouched without a POST")
         print("Create-only conflict omitted Overwrite and preserved the original:", name)
 
-    tap("More options")
-    tap("Change source")
-    tap("vault")
-    status("Read-only")
-    visible("More options")
-    if find("Create"):
-        raise AssertionError("Unexpected create action on read-only source")
-    print("Read-only source has no Create button")
+    read_only_source("vault")  # read-only profile grant
 
-    # A separate profile with modify can replace the same synthetic file.
+    # Start from a clean second profile, including the previous APK for release tests.
     adb("uninstall", APP)
-    adb("install", "--no-incremental", "-g", apk)
-    login("writer")
+    install_profile("writer", apk, previous)
     status("Permissions: create, modify, delete")
     for name in ("alpha.txt", "large.bin"):
         upload(name)
@@ -150,6 +175,7 @@ def run(apk):
         wait_for("verified overwrite of " + name,
                  lambda: path.is_file() and path.read_bytes() == samples[name])
         print("Verified explicit overwrite on writable account:", name)
+    read_only_source("frozen")  # writable profile masked by source.readOnly
 
 
 if __name__ == "__main__":
@@ -160,7 +186,7 @@ if __name__ == "__main__":
             shell("pm", "list", "packages", APP)):
         raise RuntimeError("Expected a fresh disposable CI emulator and synthetic server")
     try:
-        run(sys.argv[1])
+        run(*sys.argv[1:])
     except Exception:
         # Diagnostic labels are synthetic and allowlisted, never dump a form.
         labels = ["Create", "New folder", "Overwrite", "Upload files", "Allow",
