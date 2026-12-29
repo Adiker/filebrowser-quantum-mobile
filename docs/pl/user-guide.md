@@ -10,6 +10,12 @@ Użyj akcji elementu lub zaznacz kilka pozycji, aby je skopiować, przenieść, 
 
 Ekran **Status** pokazuje uprawnienia do zapisu w wybranym źródle. **Read-only** oznacza, że możesz przeglądać pliki bez możliwości ich zmiany. Jeśli widzisz **Permissions unavailable**, przeciągnij ekran w dół, aby odświeżyć dane. Tworzenie i zastępowanie plików wymaga różnych uprawnień. Bez prawa do modyfikacji przy konflikcie nazw wybierz **Keep both** (zachowaj oba) lub **Skip** (pomiń). Jeśli podczas zmiany nazwy pliku podasz zajętą nazwę, Quantum doda do niej numer i zachowa oba pliki.
 
+## Szczegóły i gesty na liście
+
+Przytrzymaj jeden plik lub folder w siatce albo na liście i wybierz **Details** (ⓘ) na górnym pasku. Zobaczysz źródło i swoje uprawnienia w tym źródle. Dla pliku możesz zlecić obliczenie SHA-256. Dla folderu wybierz **Calculate size and count**. Licznik obejmuje wszystkie widoczne pliki i podfoldery na każdym poziomie, bez zaznaczonego folderu. Rozmiar to suma rozmiarów plików podanych przez Quantum. Mogą one oznaczać zajęte miejsce na dysku. Aby przerwać, wybierz **Cancel** lub zamknij panel. Aplikacja nie pokazuje częściowej sumy po błędzie odczytu ani po przekroczeniu limitu 100 katalogów, 10 000 elementów lub 45 sekund.
+
+Na liście przesuń wiersz w prawo, aby otworzyć **Details**, lub w lewo, aby wyświetlić **Quick actions**. To samo menu otworzysz przyciskiem ⋮. Usunięcie wymaga potwierdzenia. Rozpoczynaj gest z dala od krawędzi ekranu. Gesty nie działają w trybie zaznaczania. W **Appearance** ustaw dla każdego kierunku **Details**, **Quick actions** lub **Off**. Aby wyłączyć gesty, wybierz **Off** dla obu kierunków.
+
 ## Podgląd i udostępnianie
 
 Otwieraj obrazy w galerii, odtwarzaj filmy i wyświetlaj tekst. Odtwarzanie wideo korzysta z endpointu pobierania serwera i wymaga uprawnienia do pobierania plików. Menu podglądu zawiera również akcje pliku. Możesz utworzyć link serwera z opcjonalnym hasłem i terminem wygaśnięcia, zarządzać istniejącymi linkami lub przekazać lokalne kopie przez menu udostępniania Androida. Przed przekazaniem kopie są pobierane do pamięci podręcznej; transfer przekraczający 100 MiB wymaga potwierdzenia. Folderów nie można przekazać jako kopii.

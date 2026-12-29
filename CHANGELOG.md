@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The release workflow
 (`.github/workflows/release.yml`) can publish a signed GitHub Release from the version in `pubspec.yaml` and
 uses the matching `## x.y.z` section of this file as the release notes.
 
+## Unreleased
+
+- Inspect source permissions and calculate folder totals on demand from Details.
+- Configure list swipes independently in Appearance and open Details from a single selection.
+
 ## 0.7.3
 
 - Fix incorrect read-only status on Quantum 2.0.2 and 2.1.0. File actions now

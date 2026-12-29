@@ -10,6 +10,12 @@ Use item actions or select several items for copy, move, delete and download. A 
 
 **Status** shows the write permissions for the current source. **Read-only** means you can view files but cannot change them. If you see **Permissions unavailable**, pull down to refresh. Creating a new file and replacing an existing one require different permissions. Without permission to modify, choose **Keep both** or **Skip** when names match. If you rename a file to a name already in use, Quantum adds a number to the new name and keeps both files.
 
+## Details and list gestures
+
+Long-press one file or folder in the grid or list and tap **Details** (ⓘ) in the top bar. The sheet shows the source and your permissions there. Request SHA-256 for a file or choose **Calculate size and count** for a folder. The count includes all visible nested files and folders except the selected folder. Size sums the file sizes reported by Quantum, which may reflect allocated disk space. Tap **Cancel** or close the sheet to stop. If a folder cannot be read or the scan exceeds 100 directories, 10,000 entries or 45 seconds, no partial total is shown.
+
+In the list, swipe right for **Details** or left for **Quick actions**. The ⋮ button opens the same menu without a gesture. Deleting requires confirmation. Start away from screen edges. Swipes are inactive during selection. In **Appearance**, set each direction to **Details**, **Quick actions** or **Off**. Choose **Off** twice to disable both.
+
 ## Viewing and sharing
 
 Open images in the gallery, play video, or preview text. Video playback uses the server download endpoint and requires download permission. Viewer menus also offer file actions. Create a server share link with optional password and expiry, manage existing links, or send local copies through Android's share sheet. Sending copies first downloads them to app cache; transfers over 100 MiB require confirmation. Folders cannot be sent as copies.
