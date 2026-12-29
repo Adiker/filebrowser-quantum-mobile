@@ -59,7 +59,8 @@ def upload(name):
     # A multi-select picker may await explicit confirmation.
     if "documentsui" in shell("dumpsys window | grep mCurrentFocus || true") and find("Open"):
         tap("Open")
-    visible("More options")
+    # The caller waits for the server bytes or the conflict modal.
+    # A modal hides the browser toolbar from accessibility.
     print("Selected file from Android picker:", name)
 
 
@@ -68,13 +69,17 @@ def run(apk):
     adb("install", "--no-incremental", "-g", apk)
     samples = {"alpha.txt": b"replacement\n", "tiny.txt": b"small binary POST\n",
                "large.bin": b"Q" * (10 * 1024 * 1024 + 137)}
-    for name, data in samples.items():
+
+    def stage_file(name, data):
         local = SERVER / name
         local.write_bytes(data)
         remote = "/sdcard/Download/" + name
         adb("push", local, remote)
         shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
               "-d", "file://" + remote)
+
+    for name, data in samples.items():
+        stage_file(name, data)
 
     login("creator")
     status("Permissions: create")
@@ -99,16 +104,31 @@ def run(apk):
         visible(name)
         print("Verified uploaded bytes:", name)
 
-    original = (ROOT / "alpha.txt").read_bytes()
-    upload("alpha.txt")
-    visible("Keep both")
-    if find("Overwrite"):
-        raise AssertionError("Unexpected overwrite option for create-only account")
-    tap("Skip")
-    if (ROOT / "alpha.txt").read_bytes() != original:
-        raise AssertionError("Existing file changed")
-    print("Create-only conflict omitted Overwrite and preserved the original")
-    visible("More options")
+    # Present different bytes under both existing names. Exercise the
+    # conflict choices before dispatching to the two upload engines.
+    samples["large.bin"] = b"R" * len(samples["large.bin"])
+    stage_file("large.bin", samples["large.bin"])
+
+    def resource_posts():
+        return sum("POST" in line and '"/api/resources?' in line
+                   for line in (SERVER / "server.log").read_text().splitlines())
+
+    before = resource_posts()
+    for name in ("alpha.txt", "large.bin"):
+        path = ROOT / name
+        original = path.read_bytes()
+        if original == samples[name]:
+            raise AssertionError("Expected distinct replacement bytes")
+        upload(name)
+        visible("Keep both")
+        if find("Overwrite"):
+            raise AssertionError("Unexpected overwrite option for create-only account")
+        tap("Skip")
+        visible("More options")
+        if path.read_bytes() != original or resource_posts() != before:
+            raise AssertionError("Skip must leave the original untouched without a POST")
+        print("Create-only conflict omitted Overwrite and preserved the original:", name)
+
     tap("More options")
     tap("Change source")
     tap("vault")
@@ -123,10 +143,13 @@ def run(apk):
     adb("install", "--no-incremental", "-g", apk)
     login("writer")
     status("Permissions: create, modify, delete")
-    upload("alpha.txt")
-    tap("Overwrite")
-    wait_for("verified overwrite", lambda: (ROOT / "alpha.txt").read_bytes() == samples["alpha.txt"])
-    print("Verified explicit overwrite on writable account")
+    for name in ("alpha.txt", "large.bin"):
+        upload(name)
+        tap("Overwrite")
+        path = ROOT / name
+        wait_for("verified overwrite of " + name,
+                 lambda: path.is_file() and path.read_bytes() == samples[name])
+        print("Verified explicit overwrite on writable account:", name)
 
 
 if __name__ == "__main__":
@@ -149,16 +172,6 @@ if __name__ == "__main__":
         log = (SERVER / "server.log").read_text()
         print("Server requests:", re.findall(
             r'(GET|POST|PATCH|DELETE) +\| (\d{3}) .+?"/api/(resources|users|settings/sources)', log)[-16:])
-        android = shell("logcat -d -t 1500")
-        print("Android indicators:", [key for key in (
-            "UploadTask", "FilePicker", "FileNotFoundException", "FileSystemException",
-            "Unhandled Exception", "PlatformException", "Failed assertion",
-            "MissingPluginException", "DioException", "IllegalArgumentException",
-            "File does not exist", "UnsupportedError", "SocketException",
-            "Null check operator", "Permission denied", "WorkManager",
-        ) if key in android])
-        print("Picker cache contains test file:", bool(shell(
-            f"run-as {APP} find cache -name tiny.txt 2>/dev/null || true")))
         print("Test file sizes:", [(n, (ROOT / n).stat().st_size) for n in
               ("tiny.txt", "large.bin", "alpha.txt") if (ROOT / n).is_file()])
         ui = nodes()
