@@ -56,6 +56,10 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build apk --debug
+      - name: Check Android backup and transfer policy
+        run: |
+          python3 -m unittest discover -s tool -p test_android_backup.py
+          python3 tool/check_android_backup.py build/app/outputs/flutter-apk/app-debug.apk
 
   # End-to-end: run the integration-tagged API tests against a real quantum
   # server (the official v2.0.2 and v2.1.0 stable releases).
@@ -100,3 +104,15 @@ jobs:
       - name: Stop quantum test server
         if: always()
         run: kill "$(cat .quantum-test/serve.pid)" 2>/dev/null || true
+
+  android-backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test Android 12 backup and restore filters with synthetic markers
+        run: tool/android/emulator.sh tool/android/policy.sh

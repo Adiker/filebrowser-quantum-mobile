@@ -10,6 +10,8 @@ Enter the server address, username and password. Addresses without a scheme use 
 
 Login is directly with username and password. Interactive TOTP, OIDC, passkeys and proxy-based login are not supported. Saved credentials use Android-backed secure storage. On a supported device, unlocking can use the system biometric prompt or device credential; availability depends on the device.
 
+When moving to another device, plan to sign in again. The app opts out of Android backup and requests that private data be excluded from device transfers. Manufacturer tools can vary. Files exported to shared Downloads are outside these rules. An in-place APK update keeps local app storage.
+
 ## Updating
 
 While the app is in use, automatic checks query GitHub for stable releases at most once per 24 hours. Use **Status → App updates** to disable automatic checks or check manually. GitHub receives your IP address when checking or downloading. You choose when to download and install, and Android may request permission to install packages from this app. The first version containing the updater must itself be installed manually.

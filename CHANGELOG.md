@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The release workflow
 (`.github/workflows/release.yml`) can publish a signed GitHub Release from the version in `pubspec.yaml` and
 uses the matching `## x.y.z` section of this file as the release notes.
 
+## 0.7.2
+
+- Exclude all nine Android app storage domains from cloud backup and device
+  transfer on Android 12 and later. This covers private downloads, transfer
+  records and saved credentials. Files exported to shared storage are unaffected.
+- Update Android secure storage from 10.3.4 to 11.2.0. When moving to a new
+  device, plan to sign in again. Manufacturer migration tools may vary.
+
 ## 0.7.1
 
 - Fix video playback against Quantum 2.1 when download access is allowed.

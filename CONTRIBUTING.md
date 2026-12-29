@@ -17,6 +17,14 @@ flutter build apk --debug
 
 Format changed Dart files with `dart format` and keep `flutter analyze` clean. Add or update tests for changed behavior. CI runs analysis and unit/widget tests with coverage, an Android debug APK build, and API integration tests. Device-dependent flows also need testing on an Android device when affected.
 
+## Android backup checks
+
+Run `python3 tool/check_android_backup.py` for the source policy and `python3 -m unittest discover -s tool -p test_android_backup.py` for the checker tests. Pass a debug or release APK path to the checker to verify its packaged manifest, resource reference and exclusions. Set `ANDROID_HOME` to the SDK with command-line tools and build tools installed. The release workflow checks the signed APK and records its SHA-256 before publication.
+
+The CI job `android-backup` runs a standalone, backup-enabled test app on an isolated Android 12 emulator. It compares the framework’s cloud and transfer filters with an unrestricted control, the legacy policy and a split policy that distinguishes the two operations. The helper invokes Android 12 framework test interfaces only in that fixture. It has no access to release signing material.
+
+On disposable Android 12+ test devices, use synthetic files and preferences only. Place a distinct marker in each of the nine [domains](ARCHITECTURE.md#android-backup-policy). Check that an in-place install of a higher-version APK signed with the same test key retains them. Separately test cloud restore and device transfer to clean destinations. Verify that transfer works for a backup-enabled control app and that none of the excluded markers arrive. A skipped backup alone cannot verify the rules or another manufacturer's migration tool. Never use a real account or release key for these checks.
+
 ## Integration tests
 
 `test/integration/quantum_api_test.dart` tests the API client against a real Quantum server without an emulator. Integration tests are skipped by default.
@@ -34,6 +42,8 @@ Edit `lib/l10n/app_en.arb`, preserving placeholders, then run `flutter gen-l10n`
 
 ## Releases (maintainers)
 
-Update `version: X.Y.Z+build` in `pubspec.yaml` and add a matching `## X.Y.Z` section to `CHANGELOG.md`. Increasing the build number alone does not create a new release version. Run the GitHub Actions **Release** workflow manually on the intended commit: it validates, builds and uploads a signed APK artifact. Select **publish** to create the `vX.Y.Z` tag and GitHub Release; changing the version or running without this option does not publish a release. If the tag already exists, a publish run skips the build and release steps.
+Update `version: X.Y.Z+build` in `pubspec.yaml` and add a matching `## X.Y.Z` section to `CHANGELOG.md`. Increasing the build number alone does not create a new release version. Run the GitHub Actions **Release** workflow manually on the intended commit. It validates, builds and uploads a signed APK artifact. Select **publish** only after a successful rehearsal to create the `vX.Y.Z` tag and GitHub Release. If the tag already exists, a publish run skips the build and release steps.
+
+Rehearse with **publish** off. Both modes download the previous stable APK and the current run’s signed artifact on separate disposable Android 12 runners. The tests use the login form, lock the app, install the new APK in place and unlock it against local Quantum 2.0.2 and 2.1.0 servers. They check marker retention, private downloads, the update screen and video playback. These checks require a GitHub-hosted Linux runner with KVM. A publish run builds again and repeats these checks on its own artifact. Only the publication job can write a release, and it verifies the tested APK digest again before upload.
 
 The workflow requires the four Android signing secrets listed in [release.yml](.github/workflows/release.yml). It checks the application ID, release signature and compatibility with the previous stable release. Preserve the signing key and increase `versionCode` for in-place updates. Local release builds without configured signing fall back to the debug key; never distribute a debug-signed APK. Do not commit keystores, passwords or `android/key.properties`.

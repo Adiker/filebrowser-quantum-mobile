@@ -23,7 +23,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -32,6 +32,12 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      built: ${{ steps.exists.outputs.released == 'false' }}
+      tag: ${{ steps.version.outputs.tag }}
+      name: ${{ steps.version.outputs.name }}
+      previous: ${{ steps.package.outputs.previous }}
+      sha256: ${{ steps.apk.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v7
 
@@ -54,7 +60,8 @@ jobs:
       - name: Check whether tag already exists
         id: exists
         run: |
-          if [ "${{ inputs.publish }}" = "true" ] && git ls-remote --exit-code --tags origin "refs/tags/${{ steps.version.outputs.tag }}" >/dev/null; then
+          existing="$(git ls-remote --tags origin "refs/tags/${{ steps.version.outputs.tag }}")"
+          if [ "${{ inputs.publish }}" = "true" ] && [ -n "$existing" ]; then
             echo "released=true" >> "$GITHUB_OUTPUT"
             echo "tag ${{ steps.version.outputs.tag }} already exists — nothing to do"
           else
@@ -131,6 +138,7 @@ jobs:
       - name: Verify APK is release-signed
         if: steps.exists.outputs.released == 'false'
         run: |
+          set -euo pipefail
           # apksigner prints the signer cert; a debug-signed APK has CN=Android Debug.
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
           "$apksigner" verify --print-certs \
@@ -140,12 +148,24 @@ jobs:
             exit 1
           fi
 
+      - name: Verify signed APK backup policy and record SHA-256
+        id: apk
+        if: steps.exists.outputs.released == 'false'
+        run: |
+          set -euo pipefail
+          apk="filebrowser-mobile-${{ steps.version.outputs.tag }}.apk"
+          python3 tool/check_android_backup.py "$apk"
+          sha256sum "$apk" | tee /tmp/release.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "sha256=$(cut -d' ' -f1 /tmp/release.sha256)" >> "$GITHUB_OUTPUT"
+
       - name: Verify package and previous stable release
+        id: package
         if: steps.exists.outputs.released == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           RELEASE_VERSION: ${{ steps.version.outputs.name }}
+          RELEASE_FULL: ${{ steps.version.outputs.full }}
           PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
@@ -156,8 +176,10 @@ jobs:
           [[ "$badging" == *"name='com.adiker.filebrowser_quantum_mobile'"* ]]
           [[ "$badging" == *"versionName='$RELEASE_VERSION'"* ]]
           code="$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<< "$badging")"
-          [[ -n "$code" ]]
+          [[ "$code" == "${RELEASE_FULL##*+}" ]]
           previous="$(gh api repos/${{ github.repository }}/releases/latest --jq .tag_name)"
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
           if [[ "$previous" != "$RELEASE_TAG" ]]; then
             gh release download "$previous" --pattern "filebrowser-mobile-${previous}.apk" --dir /tmp/previous-release
             old="/tmp/previous-release/filebrowser-mobile-${previous}.apk"
@@ -182,37 +204,93 @@ jobs:
           path: filebrowser-mobile-${{ steps.version.outputs.tag }}.apk
           if-no-files-found: error
 
-      - name: Extract changelog section
-        if: steps.exists.outputs.released == 'false'
-        id: notes
-        run: |
-          # Pull the section for this version from CHANGELOG.md if present.
-          notes_file=/tmp/release-notes.md
-          if [ -f CHANGELOG.md ]; then
-            awk -v ver="${{ steps.version.outputs.name }}" '
-              $0 ~ "^## " {
-                if (found) exit
-                if (index($0, ver) > 0) { found=1; next }
-              }
-              found { print }
-            ' CHANGELOG.md > "$notes_file"
-          fi
-          if [ ! -s "$notes_file" ]; then
-            echo "Release ${{ steps.version.outputs.tag }}" > "$notes_file"
-          fi
-          echo "file=$notes_file" >> "$GITHUB_OUTPUT"
-
-      - name: Create tag and GitHub Release
-        if: steps.exists.outputs.released == 'false' && inputs.publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "${{ steps.version.outputs.tag }}" \
-            "filebrowser-mobile-${{ steps.version.outputs.tag }}.apk" \
-            --target "$GITHUB_SHA" \
-            --title "${{ steps.version.outputs.tag }}" \
-            --notes-file "${{ steps.notes.outputs.file }}"
-
       - name: Clean up keystore
         if: always()
         run: rm -f android/upload-keystore.jks android/key.properties
+
+  android-upgrade:
+    needs: release
+    if: needs.release.outputs.built == 'true'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        quantum: [v2.0.2-stable, v2.1.0-stable]
+    env:
+      FB_TEST_RELEASE: ${{ matrix.quantum }}
+      PREVIOUS: ${{ needs.release.outputs.previous }}
+      TAG: ${{ needs.release.outputs.tag }}
+      SHA256: ${{ needs.release.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Fetch and verify signed APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name filebrowser-quantum-apk
+          echo "$SHA256  filebrowser-mobile-$TAG.apk" | sha256sum --check
+          old="filebrowser-mobile-$PREVIOUS.apk"
+          gh release download "$PREVIOUS" --pattern "$old" --dir "$RUNNER_TEMP"
+          old_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$PREVIOUS" \
+            | jq -er --arg name "$old" '.assets[] | select(.name == $name) | .digest')"
+          echo "${old_digest#sha256:}  $RUNNER_TEMP/$old" | sha256sum --check
+      - name: Prepare video test tools
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - name: Verify in-place upgrade and playback on Android 12
+        run: |
+          tool/android/emulator.sh tool/android/upgrade.sh \
+            "$RUNNER_TEMP/filebrowser-mobile-$PREVIOUS.apk" "filebrowser-mobile-$TAG.apk"
+
+  publish:
+    needs: [release, android-upgrade]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+      PREVIOUS: ${{ needs.release.outputs.previous }}
+      SHA256: ${{ needs.release.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Extract changelog section
+        id: notes
+        run: |
+          notes_file="$RUNNER_TEMP/release-notes.md"
+          awk -v ver="${{ needs.release.outputs.name }}" '
+            /^## / { if (found) exit; found = ($2 == ver); next }
+            found { print }
+          ' CHANGELOG.md > "$notes_file"
+          grep -q '[^[:space:]]' "$notes_file"
+          echo "file=$notes_file" >> "$GITHUB_OUTPUT"
+
+      - name: Create tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name filebrowser-quantum-apk
+          apk="filebrowser-mobile-$TAG.apk"
+          echo "$SHA256  $apk" | sha256sum --check
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          existing="$(git ls-remote --tags origin "refs/tags/$TAG")"
+          [[ "$latest" == "$PREVIOUS" && -z "$existing" ]]
+          gh release create "$TAG" "$apk" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --notes-file "${{ steps.notes.outputs.file }}"

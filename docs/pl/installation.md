@@ -10,6 +10,8 @@ Podaj adres serwera, nazwę użytkownika i hasło. Adres bez schematu używa HTT
 
 Logowanie odbywa się bezpośrednio nazwą użytkownika i hasłem. Interaktywne TOTP, OIDC, passkeys i logowanie przez proxy nie są obsługiwane. Dane logowania są zapisywane w bezpiecznej pamięci Androida. Na obsługiwanym urządzeniu odblokowanie może używać systemowego okna biometrycznego lub blokady urządzenia; dostępność zależy od urządzenia.
 
+Po zmianie urządzenia przygotuj się na ponowne logowanie. Aplikacja wyłącza kopie zapasowe Androida i żąda wykluczenia prywatnych danych z transferu między urządzeniami. Narzędzia producentów mogą działać różnie. Te reguły nie obejmują plików zapisanych w publicznym folderze Pobrane. Aktualizacja APK na tym samym urządzeniu zachowuje lokalne dane aplikacji.
+
 ## Aktualizacje
 
 Podczas korzystania z aplikacji automatyczne sprawdzanie stabilnych wydań na GitHubie odbywa się najwyżej raz na 24 godziny. W **Status → App updates** można je wyłączyć lub sprawdzić aktualizację ręcznie. GitHub otrzymuje adres IP podczas sprawdzania i pobierania. Użytkownik decyduje o pobraniu i instalacji, a Android może poprosić o zgodę na instalowanie pakietów z tej aplikacji. Pierwszą wersję zawierającą mechanizm aktualizacji trzeba zainstalować ręcznie.
