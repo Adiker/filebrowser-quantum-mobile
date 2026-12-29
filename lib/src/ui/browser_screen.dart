@@ -21,9 +21,10 @@ import 'batch_ops.dart';
 import 'breadcrumbs.dart';
 import 'destination_picker.dart';
 import 'error_display.dart';
-import 'file_details_sheet.dart' show formatModified;
+import 'file_details_sheet.dart' show FileDetailsSheet, formatModified;
 import 'image_gallery_screen.dart';
 import 'item_actions.dart';
+import 'list_swipe.dart';
 import 'search_screen.dart';
 import 'selection_controller.dart';
 import 'shares_screen.dart';
@@ -1196,6 +1197,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
                 controller: _scrollController,
                 selectionActive: selecting,
                 selectedPaths: _selection.selected,
+                onActions: _showActions,
                 onTap: (item) => _handleTap(item, items),
                 onLongPress: (item) => _handleLongPress(item, items),
               );
@@ -1324,6 +1326,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   AppBar _selectionAppBar(BuildContext context) {
     final loc = _loc;
     final total = _visibleItems.length;
+    final single = _selection.count == 1 ? _selectedResources().firstOrNull : null;
     final allSelected = total > 0 && _selection.count >= total;
     return AppBar(
       leading: IconButton(
@@ -1333,6 +1336,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
       ),
       title: Text(loc.browserSelectedCount(_selection.count)),
       actions: [
+        if (single != null)
+          IconButton(
+            tooltip: loc.actionDetails,
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => FileDetailsSheet.show(context,
+                resource: single, client: _client),
+          ),
         IconButton(
           tooltip: allSelected ? loc.browserDeselectAll : loc.browserSelectAll,
           icon: Icon(allSelected ? Icons.deselect : Icons.select_all),
@@ -1444,6 +1454,7 @@ class _ResourceGrid extends StatelessWidget {
     required this.controller,
     required this.selectionActive,
     required this.selectedPaths,
+    required this.onActions,
     required this.onTap,
     required this.onLongPress,
   });
@@ -1455,6 +1466,7 @@ class _ResourceGrid extends StatelessWidget {
   final ScrollController controller;
   final bool selectionActive;
   final Set<String> selectedPaths;
+  final ValueChanged<FbResource> onActions;
   final ValueChanged<FbResource> onTap;
   final ValueChanged<FbResource> onLongPress;
 
@@ -1465,15 +1477,27 @@ class _ResourceGrid extends StatelessWidget {
         controller: controller,
         physics: const AlwaysScrollableScrollPhysics(),
         itemCount: items.length,
-        itemBuilder: (context, i) => _ResourceListTile(
-          item: items[i],
-          client: client,
-          size: size,
-          selectionActive: selectionActive,
-          selected: selectedPaths.contains(items[i].path),
-          onTap: () => onTap(items[i]),
-          onLongPress: () => onLongPress(items[i]),
-        ),
+        itemBuilder: (context, i) {
+          final item = items[i];
+          void actions() => onActions(item);
+          final tile = _ResourceListTile(
+            item: item,
+            client: client,
+            size: size,
+            selectionActive: selectionActive,
+            selected: selectedPaths.contains(item.path),
+            onTap: () => onTap(item),
+            onLongPress: () => onLongPress(item),
+            onActions: actions,
+          );
+          if (selectionActive) return tile;
+          return ListSwipe(
+            key: ValueKey((client, client.sourceRevision, item.path)),
+            onActions: actions,
+            onDetails: () => FileDetailsSheet.show(context, resource: item, client: client),
+            child: tile,
+          );
+        },
       );
     }
     return LayoutBuilder(builder: (context, constraints) {
@@ -1655,8 +1679,10 @@ IconData _resourceIcon(FbResource item) {
 }
 
 class _ResourceListTile extends StatelessWidget {
+  final VoidCallback onActions;
   const _ResourceListTile(
-      {required this.item,
+      {required this.onActions,
+      required this.item,
       required this.client,
       required this.size,
       required this.selectionActive,
@@ -1729,7 +1755,11 @@ class _ResourceListTile extends StatelessWidget {
                   selected ? Icons.check_circle : Icons.radio_button_unchecked,
                   color: selected ? color.primary : color.outline,
                 )
-              : null,
+              : IconButton(
+                  tooltip: AppLocalizations.of(context).swipeActions,
+                  icon: const Icon(Icons.more_vert),
+                  onPressed: onActions,
+                ),
           onTap: onTap,
           onLongPress: onLongPress,
         ),

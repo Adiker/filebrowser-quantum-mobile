@@ -48,31 +48,189 @@ void main() {
   });
 
   /// Builds the screen and returns the adapter so tests can count DELETEs.
-  Future<MockAdapter> pumpBrowser(WidgetTester tester,
-      {FbUser? account}) async {
-    SharedPreferences.setMockInitialValues({});
+  Future<MockAdapter> pumpBrowser(
+    WidgetTester tester, {
+    FbUser? account,
+    bool list = false,
+    bool folder = false,
+    Map<String, Object> settings = const {},
+  }) async {
+    SharedPreferences.setMockInitialValues({
+      if (list) 'pref_view_mode': 'list',
+      ...settings,
+    });
     final prefs = await PreferencesStore.create();
     final adapter = MockAdapter((o) {
       if (o.method == 'DELETE') return MockAdapter.text('');
+      if (folder) {
+        final root = o.uri.queryParameters['path'] == '/';
+        return MockAdapter.json({
+          'path': root ? '/' : '/docs/',
+          'type': 'directory',
+          if (root)
+            'folders': [
+              {'name': 'docs', 'type': 'directory'},
+            ],
+          if (!root)
+            'files': [
+              {'name': 'note', 'size': 17},
+            ],
+        });
+      }
       return _listing(o);
     });
     final client =
         FileBrowserClient(baseUrl: 'https://demo.example.com', adapter: adapter)
-          ..adoptToken('tok');
+          ..adoptToken('tok')
+          ..setSource('files');
     final auth = _FakeAuth(client, account ?? testUser(), prefs);
-    await tester.pumpWidget(MultiProvider(
-      providers: [
-        Provider<PreferencesStore>.value(value: prefs),
-        // Untracked service (no init() -> no platform channels) satisfies the
-        // app bar's transfers badge lookup.
-        Provider<TransferService>(create: (_) => TransferService()),
-        ChangeNotifierProvider<AuthController>.value(value: auth),
-      ],
-      child: l10nWrap(const BrowserScreen()),
-    ));
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<PreferencesStore>.value(value: prefs),
+          // Untracked service (no init() -> no platform channels) satisfies the
+          // app bar's transfers badge lookup.
+          Provider<TransferService>(create: (_) => TransferService()),
+          ChangeNotifierProvider<AuthController>.value(value: auth),
+        ],
+        child: l10nWrap(const BrowserScreen()),
+      ),
+    );
     await tester.pumpAndSettle();
     return adapter;
   }
+
+  testWidgets('list folder uses remapped left swipe and loads only on demand', (
+    tester,
+  ) async {
+    final adapter = await pumpBrowser(
+      tester,
+      list: true,
+      folder: true,
+      settings: {'swipe_left': 'details', 'swipe_right': 'off'},
+    );
+    final row = find.byType(ListTile).first;
+    await tester.drag(row, const Offset(120, 0));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    await tester.drag(row, const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('/docs/'), findsOneWidget);
+    expect(adapter.requests, hasLength(1));
+    await tester.tap(find.text('Calculate size and count'));
+    await tester.pumpAndSettle();
+    expect(find.text('17 B'), findsOneWidget);
+    expect(adapter.requests, hasLength(2));
+    expect(adapter.requests.last.uri.queryParameters['source'], 'files');
+  });
+
+  testWidgets(
+    'single grid selection exposes labelled Details only for one item',
+    (tester) async {
+      final adapter = await pumpBrowser(tester);
+      await tester.longPress(find.text('a.txt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Details'));
+      await tester.pumpAndSettle();
+      expect(find.text('/a.txt'), findsOneWidget);
+      expect(find.text('files'), findsOneWidget);
+      expect(adapter.requests, hasLength(1));
+      Navigator.of(tester.element(find.text('/a.txt'))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.select_all));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Details'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'list swipes show details and require confirmation before delete',
+    (tester) async {
+      final adapter = await pumpBrowser(tester, list: true);
+      final row = find.byType(ListTile).first;
+      await tester.drag(row, const Offset(140, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('/a.txt'), findsOneWidget);
+      Navigator.of(tester.element(find.text('/a.txt'))).pop();
+      await tester.pumpAndSettle();
+      await tester.drag(row, const Offset(-140, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(adapter.requests.where((r) => r.method == 'DELETE'), isEmpty);
+    },
+  );
+
+  testWidgets('edge, scroll, short drag and multiselect skip list gestures', (
+    tester,
+  ) async {
+    tester.view.systemGestureInsets = const FakeViewPadding(
+      left: 64,
+      right: 64,
+    );
+    addTearDown(tester.view.resetSystemGestureInsets);
+    await pumpBrowser(tester, list: true);
+    final row = find.byType(ListTile).first;
+    final y = tester.getCenter(row).dy;
+    for (final x in [5.0, 48.0, 752.0, 795.0]) {
+      await tester.dragFrom(Offset(x, y), Offset(x < 400 ? 140 : -140, 0));
+      await tester.pumpAndSettle();
+    }
+    await tester.drag(row, const Offset(45, 0));
+    await tester.drag(row, const Offset(80, -200));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    await tester.longPress(row);
+    await tester.pumpAndSettle();
+    await tester.drag(row, const Offset(140, 0));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('1 selected'), findsOneWidget);
+  });
+
+  testWidgets('read-only row has accessible actions with both gestures off', (
+    tester,
+  ) async {
+    await pumpBrowser(
+      tester,
+      list: true,
+      settings: {'swipe_left': 'off', 'swipe_right': 'off'},
+      account: testUser(
+        create: false,
+        modify: false,
+        delete: false,
+        share: false,
+      ),
+    );
+    final row = find.byType(ListTile).first;
+    for (final x in [-140.0, 140.0]) {
+      await tester.drag(row, Offset(x, 0));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+    }
+    final menu = find.byTooltip('Quick actions').first;
+    expect(
+      tester.getSemantics(menu),
+      isSemantics(
+        isButton: true,
+        isEnabled: true,
+        hasEnabledState: true,
+        hasTapAction: true,
+        isFocusable: true,
+        tooltip: 'Quick actions',
+      ),
+    );
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete'), findsNothing);
+    expect(find.text('Rename'), findsNothing);
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    expect(find.text('View, Download'), findsOneWidget);
+  });
 
   testWidgets('long-press enters selection mode; close exits it',
       (tester) async {

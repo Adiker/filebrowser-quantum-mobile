@@ -78,6 +78,19 @@ class AppearanceScreen extends StatelessWidget {
             loc.appearanceDynamicHint,
             style: Theme.of(context).textTheme.bodySmall,
           ),
+          for (final right in [true, false]) ...[
+            const SizedBox(height: 16),
+            AnchoredChoice<SwipeAction>(
+              label: right ? loc.swipeRight : loc.swipeLeft,
+              value: appearance.swipe(right: right),
+              choices: {
+                SwipeAction.details: Text(loc.actionDetails),
+                SwipeAction.actions: Text(loc.swipeActions),
+                SwipeAction.off: Text(loc.swipeOff),
+              },
+              onChanged: (value) => appearance.setSwipe(value, right: right),
+            ),
+          ],
         ],
       ),
     );

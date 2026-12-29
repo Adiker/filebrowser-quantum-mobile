@@ -134,7 +134,17 @@ void main() {
         ),
       ),
     );
+    final right = find.byType(AnchoredChoice<SwipeAction>).first;
+    await tester.ensureVisible(right);
+    await tester.tap(right);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Off').last);
+    await tester.pumpAndSettle();
+    final saved = await PreferencesStore.create();
+    expect(saved.swipe(right: true), SwipeAction.off);
+    expect(saved.swipe(right: false), SwipeAction.actions);
     final choice = find.byType(AnchoredChoice<AppearanceMode>);
+    await tester.ensureVisible(choice);
     await tester.tap(choice);
     await tester.pumpAndSettle();
     final firstPosition = tester.getTopLeft(find.text('System default').last);

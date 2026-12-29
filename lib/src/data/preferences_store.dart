@@ -2,6 +2,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/models.dart';
 
+enum SwipeAction { off, details, actions }
+
 enum BrowserViewMode { grid, list }
 
 enum AppearanceMode { system, light, dark }
@@ -65,6 +67,14 @@ class PreferencesStore {
 
   Future<void> setLastUpdateCheck(DateTime time) async =>
       _prefs.setInt('last_update_check', time.millisecondsSinceEpoch);
+
+  SwipeAction swipe({required bool right}) => SwipeAction.values.firstWhere(
+        (value) => value.name == _prefs.get(right ? 'swipe_right' : 'swipe_left'),
+        orElse: () => right ? SwipeAction.details : SwipeAction.actions,
+      );
+
+  Future<void> setSwipe(SwipeAction value, {required bool right}) async =>
+      _prefs.setString(right ? 'swipe_right' : 'swipe_left', value.name);
 
   BrowserViewMode get viewMode => BrowserViewMode.values.firstWhere(
         (mode) => mode.name == _prefs.get(_kViewMode),
