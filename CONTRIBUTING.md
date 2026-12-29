@@ -36,6 +36,13 @@ make e2e       # start the server, run integration tests, stop it
 
 `tool/serve.sh` downloads Quantum `v2.0.2-stable` by default and stores generated data in `.quantum-test/`. Set `FB_TEST_RELEASE` to choose another release, `FB_TEST_WORK_DIR` to isolate its data, and `FB_TEST_URL` / `FB_TEST_PORT` when configuring the endpoint and server port. The harness seeds test credentials and data; use it only as a test server. For an already-running server, use `FB_TEST_URL=... flutter test --tags integration --run-skipped`.
 
+For the full permission suite, run the following from the project root. The fixture starts a temporary loopback server with synthetic accounts and three sources, then removes its data. CI also drives a debug build through the Android 12 login screen and system file picker on a disposable emulator.
+
+```bash
+FB_TEST_RELEASE=v2.0.2-stable python3 tool/permission_fixture.py flutter test --tags integration --run-skipped
+FB_TEST_RELEASE=v2.1.0-stable python3 tool/permission_fixture.py flutter test --tags integration --run-skipped
+```
+
 ## Localization and documentation
 
 Edit `lib/l10n/app_en.arb`, preserving placeholders, then run `flutter gen-l10n` and include the generated localization files. New locales need an appropriate ARB file and translations. Update the English and Polish user guides together for user-facing changes; update [ARCHITECTURE.md](ARCHITECTURE.md) for technical changes and [CHANGELOG.md](CHANGELOG.md) for user-visible changes. See [AGENTS.md](AGENTS.md) for project-specific guardrails.

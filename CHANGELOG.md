@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The release workflow
 (`.github/workflows/release.yml`) can publish a signed GitHub Release from the version in `pubspec.yaml` and
 uses the matching `## x.y.z` section of this file as the release notes.
 
+## Unreleased
+
+- Fix incorrect read-only status on Quantum 2.0.2 and 2.1.0. File actions now
+  follow the selected source and account permissions. Overwrite is available
+  only with permission to modify the destination.
+
 ## 0.7.2
 
 - Exclude all nine Android app storage domains from cloud backup and device
