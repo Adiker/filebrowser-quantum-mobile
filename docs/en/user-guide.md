@@ -12,7 +12,7 @@ Use item actions or select several items for copy, move, delete and download. A 
 
 ## Details and list gestures
 
-Long-press one file or folder in the grid or list and tap **Details** (ⓘ) in the top bar. The sheet shows the source and your permissions there. Request SHA-256 for a file or choose **Calculate size and count** for a folder. The count includes all visible nested files and folders except the selected folder. Size sums the file sizes reported by Quantum, which may reflect allocated disk space. Tap **Cancel** or close the sheet to stop. If a folder cannot be read or the scan exceeds 100 directories, 10,000 entries or 45 seconds, no partial total is shown.
+Long-press one file or folder in the grid or list and tap **Details** (ⓘ) in the top bar. The sheet shows the source and your permissions there. Request SHA-256 for a file or choose **Calculate size and count** for a folder. The count includes all visible nested files and folders except the selected folder. Size sums the file sizes reported by Quantum, which may reflect allocated disk space. Tap **Cancel** or close the sheet to stop. If a folder cannot be read or the scan exceeds 100 directories, 10,000 entries or 45 seconds, no partial total is shown. Changing accounts or sources stops the calculation. Reopen Details in the new location to request a fresh result.
 
 In the list, swipe right for **Details** or left for **Quick actions**. The ⋮ button opens the same menu without a gesture. Deleting requires confirmation. Start away from screen edges. Swipes are inactive during selection. In **Appearance**, set each direction to **Details**, **Quick actions** or **Off**. Choose **Off** twice to disable both.
 

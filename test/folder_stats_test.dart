@@ -47,6 +47,29 @@ class _Auth extends AuthController {
 }
 
 void main() {
+  testWidgets('Details rejects a source round trip before the first frame', (
+    tester,
+  ) async {
+    final adapter = MockAdapter((_) => _tree(0));
+    final client = _client(adapter);
+    await tester.pumpWidget(l10nWrap(const Scaffold(body: Text('browser'))));
+    final closed = FileDetailsSheet.show(
+      tester.element(find.text('browser')),
+      resource: FbResource(path: '/dir/', name: 'dir', size: 0, isDir: true),
+      client: client,
+    );
+    client
+      ..setSource('vault')
+      ..setSource('files');
+    await tester.pumpAndSettle();
+    expect(find.text(l10nEn.statusNoAccess), findsOneWidget);
+    expect(find.text('/dir/'), findsNothing);
+    expect(adapter.requests, isEmpty);
+    Navigator.of(tester.element(find.text(l10nEn.statusNoAccess))).pop();
+    await tester.pumpAndSettle();
+    await closed;
+  });
+
   test('large fan-out stops at root without requesting children', () async {
     final adapter = MockAdapter((_) => _tree(100));
     await expectLater(

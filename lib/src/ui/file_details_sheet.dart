@@ -29,12 +29,10 @@ String formatModified(AppLocalizations loc, DateTime? dt) {
 /// would force the server to hash the whole file. Reachable from the image
 /// viewer, the video player, and the per-item action sheet.
 class FileDetailsSheet extends StatefulWidget {
-  const FileDetailsSheet({
-    super.key,
-    required this.resource,
-    required this.client,
-  });
+  FileDetailsSheet({super.key, required this.resource, required this.client})
+    : _revision = client.sourceRevision;
 
+  final int _revision;
   final FbResource resource;
   final FileBrowserClient client;
 
@@ -44,12 +42,14 @@ class FileDetailsSheet extends StatefulWidget {
     required FbResource resource,
     required FileBrowserClient client,
   }) {
+    // Bind the item to its source before the route builds on the next frame.
+    final sheet = FileDetailsSheet(resource: resource, client: client);
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) => FileDetailsSheet(resource: resource, client: client),
+      builder: (_) => sheet,
     );
   }
 
@@ -58,7 +58,6 @@ class FileDetailsSheet extends StatefulWidget {
 }
 
 class _FileDetailsSheetState extends State<FileDetailsSheet> {
-  late final int _revision;
   AuthController? _auth;
   CancelToken? _request;
   FolderStats? _stats;
@@ -67,7 +66,7 @@ class _FileDetailsSheetState extends State<FileDetailsSheet> {
 
   bool get _current =>
       widget.client.isAuthenticated &&
-      widget.client.sourceRevision == _revision &&
+      widget.client.sourceRevision == widget._revision &&
       (_auth == null ||
           (_auth!.client == widget.client && _auth!.permissions.view));
 
@@ -75,8 +74,6 @@ class _FileDetailsSheetState extends State<FileDetailsSheet> {
   void initState() {
     super.initState();
     _auth = context.read<AuthController?>()?..addListener(_sessionChanged);
-    // Capture the source before the first asynchronous operation.
-    _revision = widget.client.sourceRevision;
   }
 
   void _sessionChanged() {
