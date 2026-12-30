@@ -405,6 +405,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get browserUploadBlocked =>
+      'Some files could not be queued. Check the destination and upload permissions.';
+
+  @override
   String get browserNothingToUpload => 'Nothing to upload';
 
   @override

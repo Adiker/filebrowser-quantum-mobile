@@ -82,7 +82,6 @@ void main() {
           client: client,
           localFilePath: file.path,
           remotePath: '/a',
-          token: 'synthetic',
           override: true,
           canStart: () => current.canUpload(overwrite: true),
         );

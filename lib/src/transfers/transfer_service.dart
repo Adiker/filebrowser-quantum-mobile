@@ -53,6 +53,12 @@ String sharedDownloadsSubdir(String absoluteDir) {
 ///                    `X-File-Total-Size` headers per chunk — see
 ///                    [FileBrowserClient.uploadChunk].
 class TransferService {
+  TransferService({Future<bool> Function(UploadTask)? enqueueUpload})
+      : _enqueueUpload =
+            enqueueUpload ?? ((task) => FileDownloader().enqueue(task));
+
+  final Future<bool> Function(UploadTask) _enqueueUpload;
+
   static const _group = 'filebrowser';
   // A separate, untracked group for the short-lived open-with cache fetch, so
   // it neither shows up in the transfers list nor is persisted by trackTasks.
@@ -220,15 +226,12 @@ class TransferService {
   /// current source, picking the engine by size: files above the chunk size
   /// go through the resumable [ChunkedUploadTask]; smaller ones as a single
   /// background binary POST (which also keeps running when the app is closed).
-  /// [token] authenticates the single-POST path; the chunked path rides
-  /// [client]'s own token handling. If [canStart] reports a changed target
-  /// or revoked permission after preparing the file, return null without
-  /// starting either engine.
+  /// Both engines use the current bearer from [client]. Return null if
+  /// [canStart] rejects the prepared file or the native queue refuses it.
   Future<String?> upload({
     required FileBrowserClient client,
     required String remotePath,
     required String localFilePath,
-    required String token,
     required bool Function() canStart,
     bool override = false,
   }) async {
@@ -247,7 +250,11 @@ class TransferService {
     // filename, so split the absolute path the file picker gave us.
     final (baseDirectory, directory, filename) =
         await Task.split(filePath: localFilePath);
-    if (!canStart()) return null;
+    // The Android path lookup can overlap a late onResume. Resolve the
+    // active grant check before capturing the bearer for the native task.
+    await client.pendingSessionRefresh?.call();
+    final token = client.token;
+    if (token == null || !canStart()) return null;
     final task = UploadTask(
       url: client.uploadUri(remotePath, override: override).toString(),
       filename: filename,
@@ -260,8 +267,7 @@ class TransferService {
       updates: Updates.statusAndProgress,
       retries: 3,
     );
-    await FileDownloader().enqueue(task);
-    return task.taskId;
+    return await _enqueueUpload(task) ? task.taskId : null;
   }
 
   String _uploadChunked({

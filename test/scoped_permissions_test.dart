@@ -7,6 +7,9 @@ import 'package:filebrowser_mobile/src/transfers/transfer_service.dart';
 import 'package:filebrowser_mobile/src/transfers/chunked_upload_task.dart';
 import 'package:filebrowser_mobile/src/ui/transfers_screen.dart';
 
+import 'package:background_downloader/background_downloader.dart'
+    show UploadTask;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:dio/dio.dart';
 import 'package:filebrowser_mobile/src/ui/status_screen.dart';
 import 'package:provider/provider.dart';
@@ -371,7 +374,6 @@ void main() {
             client: auth.client!,
             remotePath: '/a',
             localFilePath: file.path,
-            token: token,
             override: true,
             canStart: () => true,
           );
@@ -601,6 +603,86 @@ void main() {
         );
       },
     );
+
+    for (final change in [
+      'allowed',
+      'revoked',
+      'unknown',
+      'source',
+      'account',
+    ]) {
+      test(
+        'small upload waits through Task.split and checks $change',
+        () async {
+          await login();
+          final target = auth.target;
+          final file = File('${Directory.systemTemp.path}/small-$change.txt');
+          await file.writeAsString('synthetic');
+          addTearDown(file.delete);
+          const channel = MethodChannel('plugins.flutter.io/path_provider');
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            channel,
+            (_) async => Directory.systemTemp.path,
+          );
+          addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+          final sent = <UploadTask>[];
+          final transfers = TransferService(
+            enqueueUpload: (task) async {
+              sent.add(task);
+              return true;
+            },
+          );
+          final pending = delayed = Completer<ResponseBody>();
+          started = Completer<void>();
+          late Future<void> resumed;
+          var checks = 0;
+          var finished = false;
+          final upload = transfers
+              .upload(
+                client: auth.client!,
+                remotePath: '/small.txt',
+                localFilePath: file.path,
+                canStart: () {
+                  final allowed =
+                      target == auth.target && auth.permissions.create;
+                  if (++checks == 1) {
+                    // File length resolved. Resume just as Task.split yields.
+                    if (change == 'allowed') auth.client!.adoptToken('expired');
+                    resumed = auth.ensureFreshSession();
+                  }
+                  return allowed;
+                },
+              )
+              .whenComplete(() => finished = true);
+          await started!.future.timeout(const Duration(seconds: 5));
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          final early = finished;
+          expect(sent, isEmpty);
+          if (change == 'source') auth.client!.setSource('other');
+          if (change == 'account') await login('bob');
+          pending.complete(
+            MockAdapter.json(
+              _self('alice', [_scope('files', write: change != 'revoked')]),
+              status: change == 'unknown' ? 503 : 200,
+            ),
+          );
+          await resumed;
+          final id = await upload;
+          expect(early, isFalse);
+          expect(id, change == 'allowed' ? isNotNull : isNull);
+          expect(sent, hasLength(change == 'allowed' ? 1 : 0));
+          if (sent.isNotEmpty) {
+            expect(auth.client!.token, isNot(token));
+            expect(
+              sent.single.headers['Authorization'],
+              'Bearer ${auth.client!.token}',
+            );
+          }
+        },
+      );
+    }
 
     for (final grant in ['allowed', 'revoked', 'unknown']) {
       test(

@@ -16,6 +16,23 @@ import 'support/permissions.dart';
 import 'support/l10n.dart';
 import 'support/mock_adapter.dart';
 
+class _BatchTransfers extends TransferService {
+  final paths = <String>[];
+
+  @override
+  Future<String?> upload({
+    required FileBrowserClient client,
+    required String remotePath,
+    required String localFilePath,
+    required bool Function() canStart,
+    bool override = false,
+  }) async {
+    expect(canStart(), isTrue);
+    paths.add(remotePath);
+    return paths.length == 1 ? null : 'queued';
+  }
+}
+
 class _FakeAuth extends AuthController {
   _FakeAuth(this._client, this._user, PreferencesStore prefs)
       : super(prefs: prefs);
@@ -51,6 +68,7 @@ void main() {
   Future<MockAdapter> pumpBrowser(
     WidgetTester tester, {
     FbUser? account,
+    TransferService? transfers,
     bool list = false,
     bool folder = false,
     Map<String, Object> settings = const {},
@@ -90,7 +108,7 @@ void main() {
           Provider<PreferencesStore>.value(value: prefs),
           // Untracked service (no init() -> no platform channels) satisfies the
           // app bar's transfers badge lookup.
-          Provider<TransferService>(create: (_) => TransferService()),
+          Provider<TransferService>(create: (_) => transfers ?? TransferService()),
           ChangeNotifierProvider<AuthController>.value(value: auth),
         ],
         child: l10nWrap(const BrowserScreen()),
@@ -99,6 +117,24 @@ void main() {
     await tester.pumpAndSettle();
     return adapter;
   }
+
+  testWidgets('shared batch reports a blocked file and queues the next one',
+      (tester) async {
+    ReceiveSharingIntent.setMockValues(
+      initialMedia: [
+        for (final name in ['one.txt', 'two.txt'])
+          SharedMediaFile(path: '/tmp/$name', type: SharedMediaType.file),
+      ],
+      mediaStream: const Stream.empty(),
+    );
+    final transfers = _BatchTransfers();
+    await pumpBrowser(tester, transfers: transfers);
+    await tester.tap(find.text('Upload here'));
+    await tester.pumpAndSettle();
+    expect(transfers.paths, ['/one.txt', '/two.txt']);
+    expect(find.textContaining('skipped 1'), findsOneWidget);
+    expect(find.textContaining('upload permissions'), findsOneWidget);
+  });
 
   testWidgets('list folder uses remapped left swipe and loads only on demand', (
     tester,

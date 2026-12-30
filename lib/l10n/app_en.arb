@@ -297,6 +297,8 @@
     "description": "Snackbar fragment: number of uploads skipped due to conflicts",
     "placeholders": { "count": { "type": "int" } }
   },
+  "browserUploadBlocked": "Some files could not be queued. Check the destination and upload permissions.",
+  "@browserUploadBlocked": { "description": "Upload denied, destination changed or native queue unavailable" },
   "browserNothingToUpload": "Nothing to upload",
   "@browserNothingToUpload": { "description": "Snackbar when every upload was skipped/cancelled" },
   "browserOnlyFilesUpload": "Only files can be uploaded",

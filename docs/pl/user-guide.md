@@ -28,6 +28,8 @@ Ekran transferów pokazuje postęp. Pobieranie oraz wysyłanie małych plików o
 
 Jeśli serwer odrzuci zapisaną sesję przy odblokowaniu, aplikacja raz spróbuje zalogować się zapisanymi danymi. Po zablokowaniu i odblokowaniu aplikacji możesz ponowić wstrzymane lub nieudane wysyłanie dużego pliku na ekranie transferów. Wybierz to samo konto i źródło. Aplikacja sprawdzi aktualne uprawnienia i rozpocznie wysyłanie od początku w nowej sesji. Zastąpienie pliku wymaga też prawa do jego modyfikacji.
 
+Gdy wybierzesz kilka plików, aplikacja poinformuje o pominiętych plikach i wyśle pozostałe, na które masz uprawnienia. Zmiana konta lub źródła zatrzymuje wysyłanie kolejnych plików.
+
 W przypadku konfliktu z istniejącą ścieżką wybierz nadpisanie, pominięcie albo zachowanie obu plików. Miejsce pobierania wybiera się systemowym selektorem pamięci; dostępne lokalizacje i zachowanie zależą od wersji Androida.
 
 ## Rozwiązywanie problemów

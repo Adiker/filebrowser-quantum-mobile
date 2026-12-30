@@ -765,7 +765,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Future<void> _upload() async {
     final target = _auth.target;
     final result = await FilePicker.pickFiles();
-    if (result.isEmpty || !mounted || target != _auth.target) return;
+    if (result.isEmpty || !mounted) return;
+    if (target != _auth.target) {
+      showErrorSnackBar(ScaffoldMessenger.of(context), _loc.browserUploadBlocked);
+      return;
+    }
     final pending = [
       for (final f in result)
         if (f.path != null) (localPath: f.path!, name: f.name),
@@ -789,9 +793,15 @@ class _BrowserScreenState extends State<BrowserScreen> {
     final loc = _loc;
     // ignore: deprecated_member_use
     final dirPath = await FilePicker.getDirectoryPath();
-    if (dirPath == null || !mounted || destination != _auth.target) return;
+    if (dirPath == null || !mounted) return;
+    if (destination != _auth.target) {
+      showErrorSnackBar(ScaffoldMessenger.of(context), _loc.browserUploadBlocked);
+      return;
+    }
     await _auth.ensureFreshSession();
-    if (!mounted || destination != _auth.target || !_auth.permissions.create) {
+    if (!mounted) return;
+    if (destination != _auth.target || !_auth.permissions.create) {
+      showErrorSnackBar(messenger, loc.browserUploadBlocked);
       return;
     }
     final folderName = p.basename(dirPath);
@@ -822,8 +832,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
       }
     }
 
-    final token = await _freshToken();
-    if (token == null) {
+    if (await _freshToken() == null) {
       showErrorSnackBar(messenger, loc.errorSessionExpiredUpload);
       return;
     }
@@ -839,16 +848,22 @@ class _BrowserScreenState extends State<BrowserScreen> {
         bool allowed() => mounted &&
             destination == _auth.target &&
             _auth.permissions.canUpload(overwrite: override);
-        if (!allowed()) return;
+        if (!mounted) return;
+        if (destination != _auth.target) {
+          showErrorSnackBar(messenger, loc.browserUploadBlocked);
+          return;
+        }
         final id = await _transfers.upload(
           client: _client,
           canStart: allowed,
           remotePath: target,
           localFilePath: entity.path,
-          token: token,
           override: override,
         );
-        if (id == null) return;
+        if (id == null) {
+          if (mounted) showErrorSnackBar(messenger, loc.browserUploadBlocked);
+          return;
+        }
         count++;
       }
     } catch (e) {
@@ -897,19 +912,30 @@ class _BrowserScreenState extends State<BrowserScreen> {
       taken.addAll(listing.items.map((e) => e.name));
     } catch (_) {/* best-effort */}
     if (!mounted) return;
+    if (destination != _auth.target) {
+      showErrorSnackBar(messenger, loc.browserUploadBlocked);
+      return;
+    }
 
-    final token = await _freshToken();
-    if (token == null) {
+    if (await _freshToken() == null) {
       showErrorSnackBar(messenger, loc.errorSessionExpiredUpload);
       return;
     }
 
     ConflictChoice? bulk;
-    if (!mounted || destination != _auth.target || !_auth.permissions.create) {
+    if (!mounted) return;
+    if (destination != _auth.target || !_auth.permissions.create) {
+      showErrorSnackBar(messenger, loc.browserUploadBlocked);
       return;
     }
     var uploaded = 0, skipped = 0;
+    var blocked = false;
     for (final f in files) {
+      if (!mounted) return;
+      if (destination != _auth.target) {
+        blocked = true;
+        break;
+      }
       // Determine the policy for this file: no clash needs none; otherwise reuse
       // the bulk choice or prompt for one.
       var policy = ConflictChoice.skip; // unused when there is no clash
@@ -929,30 +955,35 @@ class _BrowserScreenState extends State<BrowserScreen> {
         skipped++;
         continue;
       }
-      // Reserve the chosen name so a later same-named file in this batch clashes
-      // (and dedupes) against it too.
-      taken.add(plan.name);
       final overwrite = plan.action == UploadAction.overwrite;
       bool allowed() => mounted &&
           destination == _auth.target &&
           _auth.permissions.canUpload(overwrite: overwrite);
-      if (!allowed()) return;
+      if (destination != _auth.target) {
+        blocked = true;
+        break;
+      }
       final target = _childPath(destDir, plan.name);
       final id = await _transfers.upload(
         client: _client,
         canStart: allowed,
         remotePath: target,
         localFilePath: f.localPath,
-        token: token,
         override: overwrite,
       );
-      if (id == null) return;
+      if (id == null) {
+        blocked = true;
+        skipped++;
+        continue;
+      }
+      taken.add(plan.name);
       uploaded++;
     }
     if (!mounted) return;
     final parts = [
       if (uploaded > 0) loc.browserUploadingCount(uploaded),
       if (skipped > 0) loc.browserSkippedCount(skipped),
+      if (blocked) loc.browserUploadBlocked,
     ];
     messenger.showSnackBar(SnackBar(
         content: Text(
@@ -1037,7 +1068,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
     _handlingShare = true;
     try {
       await _auth.ensureFreshSession();
-      if (!mounted || destination != _auth.target || !_auth.permissions.create) {
+      if (!mounted) return;
+      if (destination != _auth.target || !_auth.permissions.create) {
+        showErrorSnackBar(ScaffoldMessenger.of(context), _loc.browserUploadBlocked);
         return;
       }
       final dest = await Navigator.of(context).push<String>(
@@ -1050,7 +1083,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
           ),
         ),
       );
-      if (dest == null || !mounted || destination != _auth.target) return;
+      if (dest == null || !mounted) return;
+      if (destination != _auth.target) {
+        showErrorSnackBar(ScaffoldMessenger.of(context), _loc.browserUploadBlocked);
+        return;
+      }
       await _uploadFilesToDir(pending, dest);
       // Refresh if the share landed in the directory currently on screen.
       if (mounted && dest == _path) _open(_path);

@@ -758,6 +758,12 @@ abstract class AppLocalizations {
   /// **'skipped {count}'**
   String browserSkippedCount(int count);
 
+  /// Upload denied, destination changed or native queue unavailable
+  ///
+  /// In en, this message translates to:
+  /// **'Some files could not be queued. Check the destination and upload permissions.'**
+  String get browserUploadBlocked;
+
   /// Snackbar when every upload was skipped/cancelled
   ///
   /// In en, this message translates to:
