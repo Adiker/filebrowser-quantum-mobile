@@ -108,10 +108,13 @@ Future<BatchResult> runTransferBatch({
   required List<FbResource> items,
   required String destDir,
   required ConflictResolver onConflict,
+  bool Function()? allowed,
+  bool Function()? canReplace,
   String moveIntoSelfError = "Can't move a folder into itself or a subfolder",
 }) async {
   final results = <BatchItemResult>[];
   for (final item in items) {
+    if (allowed?.call() == false) return BatchResult(results, aborted: true);
     if (op == TransferOp.move &&
         item.isDir &&
         isMoveIntoSelfOrDescendant(item.path, destDir)) {
@@ -121,7 +124,7 @@ Future<BatchResult> runTransferBatch({
 
     final target = destinationPath(item.path, destDir);
     var overwrite = false;
-    var keepBoth = false;
+
     try {
       if (await client.resourceExists(target)) {
         final choice = await onConflict(item, target);
@@ -140,10 +143,18 @@ Future<BatchResult> runTransferBatch({
             }
             overwrite = true;
           case ConflictChoice.keepBoth:
-            keepBoth = true;
+            break;
         }
       }
 
+      if (allowed?.call() == false) return BatchResult(results, aborted: true);
+      // Quantum PATCH may replace an existing destination even with
+      // overwrite=false. Ask for server-side versioning to protect against
+      // another client creating the target after our existence probe.
+      if (overwrite && canReplace?.call() == false) {
+        return BatchResult(results, aborted: true);
+      }
+      final keepBoth = !overwrite;
       if (op == TransferOp.move) {
         await client.move(item.path, target,
             overwrite: overwrite, keepBoth: keepBoth);

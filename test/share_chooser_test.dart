@@ -6,12 +6,12 @@ import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:filebrowser_mobile/src/api/filebrowser_client.dart';
-import 'package:filebrowser_mobile/src/api/models.dart';
 import 'package:filebrowser_mobile/src/auth/auth_controller.dart';
 import 'package:filebrowser_mobile/src/data/preferences_store.dart';
 import 'package:filebrowser_mobile/src/transfers/transfer_service.dart';
 import 'package:filebrowser_mobile/src/ui/browser_screen.dart';
 
+import 'support/permissions.dart';
 import 'support/fakes.dart';
 import 'support/l10n.dart';
 import 'support/mock_adapter.dart';
@@ -44,8 +44,8 @@ void main() {
     final client = FileBrowserClient(
         baseUrl: 'https://demo.example.com', adapter: MockAdapter(_listing))
       ..adoptToken('tok');
-    final auth = FakeAuth(client,
-        FbUser(username: 'u', canCreate: true, canModify: canModify), prefs);
+    final auth =
+        FakeAuth(client, testUser(modify: canModify, delete: canModify), prefs);
     await tester.pumpWidget(MultiProvider(
       providers: [
         Provider<PreferencesStore>.value(value: prefs),
@@ -126,7 +126,7 @@ void main() {
     expect(find.text('Details'), findsOneWidget);
   });
 
-  testWidgets('per-item sheet hides rename/delete without modify permission',
+  testWidgets('per-item sheet hides rename/delete without either grant',
       (tester) async {
     await pumpBrowser(tester, canModify: false);
 

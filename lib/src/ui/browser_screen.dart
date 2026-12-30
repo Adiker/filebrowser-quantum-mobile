@@ -215,7 +215,15 @@ class _BrowserScreenState extends State<BrowserScreen> {
     );
   }
 
-  FileBrowserClient get _client => context.read<AuthController>().client!;
+  AuthController get _auth => context.read<AuthController>();
+  FileBrowserClient get _client => _auth.client!;
+  late final AppLifecycleListener _lifecycle;
+
+  Future<void> _refresh() async {
+    await _auth.refreshPermissions();
+    if (mounted && _auth.client != null) _open(_path);
+  }
+
   TransferService get _transfers => context.read<TransferService>();
 
   /// Per-item flows (download / open-with / share / rename / delete), shared
@@ -232,6 +240,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () {
+      if (mounted) unawaited(_auth.ensureFreshSession());
+    });
     // Seed the sort from the persisted preference so the user's last choice is
     // applied immediately on launch. context.read is allowed in initState.
     final sort = _prefs.sort;
@@ -291,6 +302,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _shareSub?.cancel();
     _transferSub?.cancel();
     _uploadRefresh?.cancel();
@@ -360,17 +372,19 @@ class _BrowserScreenState extends State<BrowserScreen> {
         ],
       ),
     );
-    if (!mounted || selected == null || selected == client.source) return;
+    if (!mounted ||
+        selected == null ||
+        selected == client.source ||
+        _auth.client != client) {
+      return;
+    }
     try {
-      await context.read<AuthController>().switchSource(selected);
-      if (!mounted ||
-          !identical(context.read<AuthController>().client, client)) {
-        return;
-      }
+      final switching = _auth.switchSource(selected);
       _selection.exit();
       _visibleItems = const [];
       if (_scrollController.hasClients) _scrollController.jumpTo(0);
       _open('/');
+      await switching;
     } catch (_) {
       if (mounted) {
         showErrorSnackBar(
@@ -421,11 +435,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   void _openStatus() {
+    unawaited(_auth.refreshPermissions());
     Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => StatusScreen(
-        client: _client,
-        user: context.read<AuthController>().user,
-      ),
+      builder: (_) => StatusScreen(client: _client),
     ));
   }
 
@@ -468,6 +480,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   void _openText(FbResource item) {
+    if (!_auth.permissions.download) {
+      _showActions(item);
+      return;
+    }
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => TextViewerScreen(
         client: _client,
@@ -479,6 +495,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   void _openImage(FbResource item, List<FbResource> all) {
+    if (!_auth.permissions.view) {
+      _showActions(item);
+      return;
+    }
     final images = all.where((e) => e.isImage).toList();
     var index = images.indexWhere((e) => e.path == item.path);
     // When opened from search the image may not be among [all]; show it alone.
@@ -498,6 +518,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   void _openVideo(FbResource item) {
+    if (!_auth.permissions.download) {
+      _showActions(item);
+      return;
+    }
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => VideoPlayerScreen(
         // Quantum 2.1 rejects inline downloads of media. ExoPlayer can
@@ -558,6 +582,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   Future<void> _deleteSelected() async {
+    final target = _auth.target;
     final items = _selectedResources();
     if (items.isEmpty) return;
     final loc = _loc;
@@ -579,17 +604,22 @@ class _BrowserScreenState extends State<BrowserScreen> {
         ],
       ),
     );
-    if (ok != true) return;
-    if (!mounted) return;
+    if (ok != true || !mounted) return;
+    await _auth.refreshPermissions();
+    if (!mounted || _auth.target != target || !_auth.permissions.delete) return;
     final messenger = ScaffoldMessenger.of(context);
     final failures = <String>[];
     for (final item in items) {
       try {
+        if (!mounted || _auth.target != target || !_auth.permissions.delete) {
+          return;
+        }
         await _client.delete(item.path);
       } catch (e) {
         failures.add('${item.name}: $e');
       }
     }
+    if (!mounted || target != _auth.target) return;
     _selection.exit();
     _open(_path);
     if (failures.isNotEmpty) {
@@ -602,6 +632,8 @@ class _BrowserScreenState extends State<BrowserScreen> {
   /// endpoint (`?files=…&algo=zip`) — one background task instead of N — which
   /// also recurses folders for free. A lone file is fetched directly (no zip).
   Future<void> _downloadSelected() async {
+    if (!_auth.permissions.download) return;
+    final target = _auth.target;
     final items = _selectedResources();
     if (items.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -619,6 +651,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
       showErrorSnackBar(messenger, loc.errorSessionExpiredDownload);
       return;
     }
+    if (!mounted || target != _auth.target || !_auth.permissions.download) {
+      return;
+    }
     final url = _client.rawBundleDownloadUri(_path, names, algo: 'zip');
     final base = _path == '/' ? 'files' : p.posix.basename(_path);
     _selection.exit();
@@ -633,6 +668,14 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   Future<void> _moveOrCopySelected(TransferOp op) async {
+    final target = _auth.target;
+    bool allowed() =>
+        mounted &&
+        target == _auth.target &&
+        (op == TransferOp.move
+            ? _auth.permissions.modify
+            : _auth.permissions.copy);
+    if (!allowed()) return;
     final items = _selectedResources();
     if (items.isEmpty) return;
     final loc = _loc;
@@ -647,12 +690,14 @@ class _BrowserScreenState extends State<BrowserScreen> {
           confirmLabel:
               op == TransferOp.move ? loc.browserMoveHere : loc.browserCopyHere,
           initialPath: _path,
-          canCreate: context.read<AuthController>().user?.canCreate ?? false,
+          operation: op,
           movingPaths: movingDirs,
         ),
       ),
     );
-    if (dest == null || !mounted) return;
+    if (dest == null || !mounted || target != _auth.target) return;
+    await _auth.refreshPermissions();
+    if (!mounted || !allowed()) return;
     final messenger = ScaffoldMessenger.of(context);
     _bulkConflictChoice = null;
     final result = await runTransferBatch(
@@ -661,8 +706,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
       items: items,
       destDir: dest,
       onConflict: _resolveConflict,
+      allowed: allowed,
+      canReplace: () => mounted && _auth.permissions.modify,
       moveIntoSelfError: loc.batchMoveIntoSelfError,
     );
+    if (!mounted || target != _auth.target) return;
     _selection.exit();
     _open(_path);
     final verb =
@@ -700,51 +748,23 @@ class _BrowserScreenState extends State<BrowserScreen> {
   /// batch. Returns null to abort the remainder.
   Future<ConflictChoice?> _resolveConflict(
       FbResource item, String targetPath) async {
-    if (_bulkConflictChoice != null) return _bulkConflictChoice;
-    final loc = _loc;
-    var applyAll = false;
-    final choice = await showDialog<ConflictChoice>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(loc.conflictTitle),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(loc.conflictBody(item.name)),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: applyAll,
-                onChanged: (v) => setLocal(() => applyAll = v ?? false),
-                title: Text(loc.conflictApplyToAll),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(loc.actionCancel)),
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, ConflictChoice.skip),
-                child: Text(loc.actionSkip)),
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, ConflictChoice.keepBoth),
-                child: Text(loc.actionKeepBoth)),
-            FilledButton(
-                onPressed: () => Navigator.pop(ctx, ConflictChoice.overwrite),
-                child: Text(loc.actionOverwrite)),
-          ],
-        ),
-      ),
-    );
-    if (applyAll && choice != null) _bulkConflictChoice = choice;
+    var choice = _bulkConflictChoice;
+    if (choice == null) {
+      final decision = await _promptConflict(item.name);
+      if (decision == null || !mounted) return null;
+      choice = decision.choice;
+      if (decision.applyAll) _bulkConflictChoice = choice;
+    }
+    if (choice == ConflictChoice.overwrite && mounted) {
+      await _auth.refreshPermissions();
+    }
     return choice;
   }
 
   Future<void> _upload() async {
+    final target = _auth.target;
     final result = await FilePicker.pickFiles();
-    if (result.isEmpty || !mounted) return;
+    if (result.isEmpty || !mounted || target != _auth.target) return;
     final pending = [
       for (final f in result)
         if (f.path != null) (localPath: f.path!, name: f.name),
@@ -763,11 +783,16 @@ class _BrowserScreenState extends State<BrowserScreen> {
   /// fails with a permission error on a real device, we'll need permission_handler
   /// or a SAF/content-URI directory walk. Verified path works for app-readable dirs.
   Future<void> _uploadFolder() async {
+    final destination = _auth.target;
     final messenger = ScaffoldMessenger.of(context);
     final loc = _loc;
     // ignore: deprecated_member_use
     final dirPath = await FilePicker.getDirectoryPath();
-    if (dirPath == null || !mounted) return;
+    if (dirPath == null || !mounted || destination != _auth.target) return;
+    await _auth.ensureFreshSession();
+    if (!mounted || destination != _auth.target || !_auth.permissions.create) {
+      return;
+    }
     final folderName = p.basename(dirPath);
 
     // Resolve a clash on the destination folder name before walking it. Use a
@@ -784,7 +809,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     var effectiveFolder = folderName;
     var override = false;
     if (existing.contains(folderName)) {
-      final decision = await _promptUploadConflict(folderName);
+      final decision = await _promptConflict(folderName);
       if (decision == null || !mounted) return;
       switch (decision.choice) {
         case ConflictChoice.skip:
@@ -810,13 +835,19 @@ class _BrowserScreenState extends State<BrowserScreen> {
         final remote = p.posix.join(
             _path == '/' ? '' : _path, effectiveFolder, p.split(rel).join('/'));
         final target = remote.startsWith('/') ? remote : '/$remote';
-        await _transfers.upload(
+        bool allowed() => mounted &&
+            destination == _auth.target &&
+            _auth.permissions.canUpload(overwrite: override);
+        if (!allowed()) return;
+        final id = await _transfers.upload(
           client: _client,
+          canStart: allowed,
           remotePath: target,
           localFilePath: entity.path,
           token: token,
           override: override,
         );
+        if (id == null) return;
         count++;
       }
     } catch (e) {
@@ -835,8 +866,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
   /// transfer carries a current token, then returns it (or null if the session
   /// is gone). Call immediately before enqueuing.
   Future<String?> _freshToken() async {
-    await context.read<AuthController>().ensureFreshSession();
-    return _client.token;
+    final auth = _auth;
+    final target = auth.target;
+    await auth.ensureFreshSession();
+    return mounted && target == auth.target ? auth.client?.token : null;
   }
 
   /// Enqueues [files] into [destDir], resolving per-file name clashes against
@@ -849,6 +882,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Future<void> _uploadFilesToDir(
       List<({String localPath, String name})> files, String destDir) async {
     if (files.isEmpty) return;
+    final destination = _auth.target;
     final messenger = ScaffoldMessenger.of(context);
     final loc = _loc;
 
@@ -870,17 +904,20 @@ class _BrowserScreenState extends State<BrowserScreen> {
     }
 
     ConflictChoice? bulk;
+    if (!mounted || destination != _auth.target || !_auth.permissions.create) {
+      return;
+    }
     var uploaded = 0, skipped = 0;
     for (final f in files) {
       // Determine the policy for this file: no clash needs none; otherwise reuse
       // the bulk choice or prompt for one.
-      var policy = ConflictChoice.overwrite; // unused when there's no clash
+      var policy = ConflictChoice.skip; // unused when there is no clash
       if (taken.contains(f.name)) {
         if (bulk != null) {
           policy = bulk;
         } else {
-          final decision = await _promptUploadConflict(f.name);
-          if (decision == null) break; // user cancelled — stop the remainder
+          final decision = await _promptConflict(f.name);
+          if (decision == null || !mounted) break; // user cancelled — stop the remainder
           policy = decision.choice;
           if (decision.applyAll) bulk = policy;
         }
@@ -894,14 +931,21 @@ class _BrowserScreenState extends State<BrowserScreen> {
       // Reserve the chosen name so a later same-named file in this batch clashes
       // (and dedupes) against it too.
       taken.add(plan.name);
+      final overwrite = plan.action == UploadAction.overwrite;
+      bool allowed() => mounted &&
+          destination == _auth.target &&
+          _auth.permissions.canUpload(overwrite: overwrite);
+      if (!allowed()) return;
       final target = _childPath(destDir, plan.name);
-      await _transfers.upload(
+      final id = await _transfers.upload(
         client: _client,
+        canStart: allowed,
         remotePath: target,
         localFilePath: f.localPath,
         token: token,
-        override: plan.action == UploadAction.overwrite,
+        override: overwrite,
       );
+      if (id == null) return;
       uploaded++;
     }
     if (!mounted) return;
@@ -920,11 +964,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
     return joined.startsWith('/') ? joined : '/$joined';
   }
 
-  /// Prompts for an upload naming clash on [name]: overwrite / skip / keep-both,
-  /// plus an "apply to all remaining" toggle. Returns null if the user cancels
-  /// (which aborts the rest of the batch). Mirrors the move/copy
-  /// [_resolveConflict] dialog.
-  Future<({ConflictChoice choice, bool applyAll})?> _promptUploadConflict(
+  /// Upload, copy and move use the same destination rules. A user who
+  /// can only create files may keep both copies or skip the collision.
+  Future<({ConflictChoice choice, bool applyAll})?> _promptConflict(
       String name) async {
     final loc = _loc;
     var applyAll = false;
@@ -956,9 +998,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
             TextButton(
                 onPressed: () => Navigator.pop(ctx, ConflictChoice.keepBoth),
                 child: Text(loc.actionKeepBoth)),
-            FilledButton(
-                onPressed: () => Navigator.pop(ctx, ConflictChoice.overwrite),
-                child: Text(loc.actionOverwrite)),
+            if (ctx.watch<AuthController>().permissions.modify)
+              FilledButton(
+                  onPressed: () => Navigator.pop(ctx, ConflictChoice.overwrite),
+                  child: Text(loc.actionOverwrite)),
           ],
         ),
       ),
@@ -989,8 +1032,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
       }
       return;
     }
+    final destination = _auth.target;
     _handlingShare = true;
     try {
+      await _auth.ensureFreshSession();
+      if (!mounted || destination != _auth.target || !_auth.permissions.create) {
+        return;
+      }
       final dest = await Navigator.of(context).push<String>(
         MaterialPageRoute(
           builder: (_) => DestinationPicker(
@@ -998,11 +1046,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
             title: _loc.browserUploadCountTo(pending.length),
             confirmLabel: _loc.browserUploadHere,
             initialPath: _path,
-            canCreate: context.read<AuthController>().user?.canCreate ?? false,
           ),
         ),
       );
-      if (dest == null || !mounted) return;
+      if (dest == null || !mounted || destination != _auth.target) return;
       await _uploadFilesToDir(pending, dest);
       // Refresh if the share landed in the directory currently on screen.
       if (mounted && dest == _path) _open(_path);
@@ -1012,6 +1059,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   Future<void> _newFolder() async {
+    final destination = _auth.target;
     final loc = _loc;
     final controller = TextEditingController();
     final name = await showDialog<String>(
@@ -1035,8 +1083,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
         ],
       ),
     );
-    if (name == null || name.isEmpty) return;
-    if (!mounted) return;
+    if (name == null || name.isEmpty || !mounted) return;
+    await _auth.refreshPermissions();
+    if (!mounted || destination != _auth.target || !_auth.permissions.create) {
+      return;
+    }
     final messenger = ScaffoldMessenger.of(context);
     final dir = p.posix.join(_path == '/' ? '' : _path, name);
     final target = dir.startsWith('/') ? dir : '/$dir';
@@ -1098,7 +1149,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   // discarded when the widget subtree rebuilds.
   @override
   Widget build(BuildContext context) {
-    final user = context.read<AuthController>().user;
+    final user = context.watch<AuthController>().user;
     final selecting = _selection.active;
     return PopScope(
       // The system/app back gesture is intercepted while there is in-app state
@@ -1119,7 +1170,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
             ? _selectionAppBar(context)
             : _browseAppBar(context, user),
         body: RefreshIndicator(
-          onRefresh: () async => _open(_path),
+          onRefresh: _refresh,
           child: FutureBuilder<FbResource>(
             future: _listing,
             builder: (context, snap) {
@@ -1151,9 +1202,8 @@ class _BrowserScreenState extends State<BrowserScreen> {
             },
           ),
         ),
-        bottomNavigationBar:
-            selecting ? _selectionActionBar(context, user) : null,
-        floatingActionButton: selecting
+        bottomNavigationBar: selecting ? _selectionActionBar(context) : null,
+        floatingActionButton: selecting || !_auth.permissions.create
             ? null
             : FloatingActionButton(
                 onPressed: _showCreateMenu,
@@ -1199,7 +1249,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
         IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: loc.browserRefreshTooltip,
-            onPressed: () => _open(_path)),
+            onPressed: _refresh),
         PopupMenuButton<String>(
           tooltip: loc.browserMoreOptionsTooltip,
           onSelected: (v) {
@@ -1294,14 +1344,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
     );
   }
 
-  /// Bottom action bar for the current selection. Rename/move/copy/delete are
-  /// gated on modify permission; download is always available. Rename is a
+  /// The selection bar checks each operation separately. Rename is a
   /// single-item op (the only way to rename a folder or media file, since their
   /// tap routes to navigation/viewer rather than the per-item sheet), so it is
   /// enabled only when exactly one item is selected.
-  Widget _selectionActionBar(BuildContext context, FbUser? user) {
+  Widget _selectionActionBar(BuildContext context) {
     final loc = _loc;
-    final canModify = user?.canModify ?? false;
+    final access = _auth.permissions;
     final has = _selection.count > 0;
     final single = _selection.count == 1;
     return BottomAppBar(
@@ -1309,25 +1358,25 @@ class _BrowserScreenState extends State<BrowserScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
           _barAction(Icons.download_outlined, loc.actionDownload,
-              has ? _downloadSelected : null),
+              has && access.download ? _downloadSelected : null),
           _barAction(Icons.share_outlined, loc.actionShare,
-              has ? _shareSelected : null),
+              has && (access.share || access.download) ? _shareSelected : null),
           _barAction(Icons.drive_file_rename_outline, loc.actionRename,
-              single && canModify ? _renameSelected : null),
+              single && access.modify ? _renameSelected : null),
           _barAction(
               Icons.drive_file_move_outlined,
               loc.actionMove,
-              has && canModify
+              has && access.modify
                   ? () => _moveOrCopySelected(TransferOp.move)
                   : null),
           _barAction(
               Icons.copy_outlined,
               loc.actionCopy,
-              has && canModify
+              has && access.copy
                   ? () => _moveOrCopySelected(TransferOp.copy)
                   : null),
           _barAction(Icons.delete_outline, loc.actionDelete,
-              has && canModify ? _deleteSelected : null),
+              has && access.delete ? _deleteSelected : null),
         ],
       ),
     );

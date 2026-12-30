@@ -47,8 +47,13 @@ jobs:
   # Compile native Android code and plugins without publishing the debug APK.
   android-build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.50.1
@@ -61,6 +66,14 @@ jobs:
           python3 -m unittest discover -s tool -p test_android_backup.py
           python3 tool/check_android_backup.py build/app/outputs/flutter-apk/app-debug.apk
 
+      - name: Exercise scoped permissions and both upload engines on Android 12
+        env:
+          # In-repo PRs trigger both events. Exercise one release per build.
+          FB_TEST_RELEASE: ${{ github.event_name == 'pull_request' && 'v2.1.0-stable' || 'v2.0.2-stable' }}
+        run: |
+          tool/android/emulator.sh python3 tool/permission_fixture.py \
+            python3 -u tool/android/permissions.py build/app/outputs/flutter-apk/app-debug.apk
+
   # End-to-end: run the integration-tagged API tests against a real quantum
   # server (the official v2.0.2 and v2.1.0 stable releases).
   integration:
@@ -69,7 +82,6 @@ jobs:
       matrix:
         quantum: [v2.0.2-stable, v2.1.0-stable]
     env:
-      FB_TEST_URL: http://localhost:8080
       FB_TEST_RELEASE: ${{ matrix.quantum }}
     steps:
       - uses: actions/checkout@v7
@@ -82,28 +94,8 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Start quantum test server
-        run: |
-          mkdir -p .quantum-test
-          ./tool/serve.sh run > .quantum-test/serve.log 2>&1 &
-          echo "$!" > .quantum-test/serve.pid
-
-      - name: Wait for server ready
-        run: |
-          for i in $(seq 1 60); do
-            if curl -fsS -o /dev/null "$FB_TEST_URL/" 2>/dev/null; then
-              echo "server ready"; exit 0
-            fi
-            sleep 1
-          done
-          echo "server did not come up"; cat .quantum-test/serve.log; exit 1
-
-      - name: Run integration tests
-        run: flutter test --tags integration --run-skipped
-
-      - name: Stop quantum test server
-        if: always()
-        run: kill "$(cat .quantum-test/serve.pid)" 2>/dev/null || true
+      - name: Run integration tests against isolated Quantum accounts
+        run: python3 tool/permission_fixture.py flutter test --tags integration --run-skipped
 
   android-backup:
     runs-on: ubuntu-latest

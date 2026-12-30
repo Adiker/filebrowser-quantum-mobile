@@ -30,7 +30,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Run tests on a separate runner before any signing material is available.
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Validate app before building
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test --exclude-tags integration
+          for version in v2.0.2-stable v2.1.0-stable; do
+            FB_TEST_RELEASE="$version" python3 tool/permission_fixture.py \
+              flutter test --tags integration --run-skipped test/integration
+          done
+
   release:
+    needs: validate
     runs-on: ubuntu-latest
     outputs:
       built: ${{ steps.exists.outputs.released == 'false' }}
@@ -68,6 +92,13 @@ jobs:
             echo "released=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - uses: subosito/flutter-action@v2
+        if: steps.exists.outputs.released == 'false'
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
       - name: Verify signing secrets are configured
         if: steps.exists.outputs.released == 'false'
         env:
@@ -103,30 +134,6 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
-      - uses: subosito/flutter-action@v2
-        if: steps.exists.outputs.released == 'false'
-        with:
-          flutter-version: 3.50.1
-          channel: stable
-          cache: true
-
-      - name: Validate app before building
-        if: steps.exists.outputs.released == 'false'
-        run: |
-          flutter pub get
-          flutter analyze
-          flutter test --exclude-tags integration
-          ./tool/serve.sh run > .quantum-test-release.log 2>&1 &
-          server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          ready=false
-          for i in $(seq 1 60); do
-            if curl -fsS -o /dev/null http://localhost:8080/; then ready=true; break; fi
-            sleep 1
-          done
-          if [ "$ready" != true ]; then cat .quantum-test-release.log; exit 1; fi
-          flutter test --tags integration --run-skipped
-
       - name: Build signed release APK
         if: steps.exists.outputs.released == 'false'
         run: |
@@ -134,6 +141,10 @@ jobs:
           flutter build apk --release
           apk=build/app/outputs/flutter-apk/app-release.apk
           cp "$apk" "filebrowser-mobile-${{ steps.version.outputs.tag }}.apk"
+
+      - name: Clean up keystore
+        if: always()
+        run: rm -f android/upload-keystore.jks android/key.properties
 
       - name: Verify APK is release-signed
         if: steps.exists.outputs.released == 'false'
@@ -190,7 +201,8 @@ jobs:
             "$apksigner" verify --print-certs "$apk" > /tmp/new-certs.txt
             old_certs="$(grep 'certificate SHA-256 digest:' /tmp/old-certs.txt)"
             new_certs="$(grep 'certificate SHA-256 digest:' /tmp/new-certs.txt)"
-            [[ "$old_certs" == "$new_certs" ]]
+            [[ -n "$old_certs" && "$old_certs" == "$new_certs" ]]
+            echo "Verified com.adiker.filebrowser_quantum_mobile $RELEASE_VERSION, versionCode $old_code -> $code and matching signer for $previous"
           elif [[ "$PUBLISH" == true ]]; then
             echo "A published release already exists for this version" >&2
             exit 1
@@ -204,10 +216,6 @@ jobs:
           path: filebrowser-mobile-${{ steps.version.outputs.tag }}.apk
           if-no-files-found: error
 
-      - name: Clean up keystore
-        if: always()
-        run: rm -f android/upload-keystore.jks android/key.properties
-
   android-upgrade:
     needs: release
     if: needs.release.outputs.built == 'true'
@@ -215,11 +223,14 @@ jobs:
       contents: read
       actions: read
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         quantum: [v2.0.2-stable, v2.1.0-stable]
+        # Each profile starts on a clean emulator. A network error in the
+        # manual update check must not suppress the permission tests.
+        profile: [retention, permissions]
     env:
       FB_TEST_RELEASE: ${{ matrix.quantum }}
       PREVIOUS: ${{ needs.release.outputs.previous }}
@@ -242,15 +253,24 @@ jobs:
             | jq -er --arg name "$old" '.assets[] | select(.name == $name) | .digest')"
           echo "${old_digest#sha256:}  $RUNNER_TEMP/$old" | sha256sum --check
       - name: Prepare video test tools
+        if: matrix.profile == 'retention'
         run: |
           if ! command -v ffmpeg; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
-      - name: Verify in-place upgrade and playback on Android 12
+      - name: Verify saved credentials, private files, updates and playback on Android 12
+        if: matrix.profile == 'retention'
         run: |
           tool/android/emulator.sh tool/android/upgrade.sh \
             "$RUNNER_TEMP/filebrowser-mobile-$PREVIOUS.apk" "filebrowser-mobile-$TAG.apk"
+
+      - name: Verify cached sessions, permissions and uploads on Android 12
+        if: matrix.profile == 'permissions'
+        run: |
+          tool/android/emulator.sh python3 tool/permission_fixture.py \
+            python3 -u tool/android/permissions.py "filebrowser-mobile-$TAG.apk" \
+            "$RUNNER_TEMP/filebrowser-mobile-$PREVIOUS.apk"
 
   publish:
     needs: [release, android-upgrade]

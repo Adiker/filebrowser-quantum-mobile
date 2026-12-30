@@ -41,6 +41,20 @@ class FileBrowserClient {
     if (adapter != null) _dio.httpClientAdapter = adapter;
     _dio.interceptors.add(
       InterceptorsWrapper(
+        onRequest: (request, handler) {
+          request.extra.putIfAbsent(_kSourceRevision, () => _sourceRevision);
+          // Quantum PATCH does not check modify for a copy that replaces
+          // a destination. Re-check even when replaying after a 401.
+          if (request.extra[_kReplace] == true && canReplace?.call() == false) {
+            handler.reject(DioException(
+              requestOptions: request,
+              type: DioExceptionType.cancel,
+              message: 'Replacement permission changed',
+            ));
+            return;
+          }
+          handler.next(request);
+        },
         onResponse: (response, handler) {
           if (response.headers.value('X-Renew-Token') == 'true') {
             _renewPending = true;
@@ -61,15 +75,23 @@ class FileBrowserClient {
   // Marks a request that has already been retried once after a renew, so the
   // 401 interceptor attempts at most one renew+retry per request.
   static const _kRetriedMarker = '__fb_retried__';
+  static const _kReplace = '__fb_replace__';
+  static const _kSourceRevision = '__fb_source_revision__';
   static const _kUploadBytes = '__fb_upload_bytes__';
 
   String? _token;
   String? _source;
   bool _renewPending = false;
+  Future<void>? _renewing;
+  int _sourceRevision = 0;
+  int get sourceRevision => _sourceRevision;
+  bool Function()? canReplace;
 
-  /// Called whenever the token changes (initial adoption or renewal) so the
-  /// caller can persist it.
-  void Function(String token)? onTokenChanged;
+  /// Finish updating the session before continuing a renewed request.
+  Future<void> Function(String token)? onTokenChanged;
+
+  /// A resource denial may indicate that the account's grants changed.
+  void Function()? onAccessDenied;
 
   /// Invoked when the session is irrecoverably expired (renew failed on a 401).
   void Function()? onSessionExpired;
@@ -83,17 +105,28 @@ class FileBrowserClient {
   String? get source => _source;
 
   /// Selects the current source (see [source]).
-  void setSource(String name) => _source = name;
+  void setSource(String name) {
+    if (_source != name) _sourceRevision++;
+    _source = name;
+  }
+
+  /// Retire this client. An in-flight renewal cannot revive a signed-out
+  /// session or replay its requests with another account's credentials.
+  void endSession() {
+    onTokenChanged = null;
+    onAccessDenied = null;
+    onSessionExpired = null;
+    canReplace = null;
+    _token = null;
+    _renewPending = false;
+    _dio.close();
+  }
 
   /// Adopt a JWT obtained out-of-band (e.g. restored from secure storage).
   void adoptToken(String token) {
     _token = token.trim();
     _renewPending = false;
   }
-
-  /// Decode the permissions claim from a JWT. The username is not carried in the
-  /// token, so it is left blank here (the login flow knows it).
-  static FbUser userFromToken(String jwt) => _decodeUser(jwt);
 
   /// Whether [jwt] is well-formed and not within [margin] of expiring.
   static bool isTokenValid(String jwt,
@@ -161,7 +194,7 @@ class FileBrowserClient {
         responseType: responseType,
       );
 
-  /// Authenticates and stores the JWT in memory. Returns the decoded user.
+  /// Authenticates and stores the JWT in memory. Returns the login identity.
   ///
   /// Quantum takes the username via query and the password (URL-encoded) and
   /// optional TOTP code via the `X-Password`/`X-Secret` headers; the JWT comes
@@ -181,13 +214,13 @@ class FileBrowserClient {
     );
     _token = (resp.data as String).trim();
     _renewPending = false;
-    return _decodeUser(_token!, username: username);
+    return FbUser(username: username);
   }
 
   /// Soft renew: only when the server flagged `X-Renew-Token: true`. No-op if
   /// not logged in or nothing pending. Used opportunistically before requests.
   Future<void> renewIfNeeded() async {
-    if (_token == null || !_renewPending) return;
+    if (_token == null || (!_renewPending && _renewing == null)) return;
     await _renewToken();
   }
 
@@ -202,7 +235,9 @@ class FileBrowserClient {
   }) async {
     final token = _token;
     if (token == null) return;
-    if (!_renewPending && isTokenValid(token, margin: margin)) return;
+    if (!_renewPending && _renewing == null && isTokenValid(token, margin: margin)) {
+      return;
+    }
     try {
       await _renewToken();
     } on DioException {
@@ -213,7 +248,11 @@ class FileBrowserClient {
 
   /// Exchanges the current token for a fresh one via `/api/auth/renew`. The
   /// request is marked so the 401 interceptor leaves it alone (no retry loop).
-  Future<void> _renewToken() async {
+  Future<void> _renewToken() =>
+      _renewing ??= _exchangeToken().whenComplete(() => _renewing = null);
+
+  Future<void> _exchangeToken() async {
+    final original = _token;
     final resp = await _dio.postUri(
       _endpoint('auth/renew'),
       options: Options(
@@ -222,9 +261,10 @@ class FileBrowserClient {
         extra: const {_kRenewMarker: true},
       ),
     );
+    if (original != _token || _token == null) return;
     _token = (resp.data as String).trim();
     _renewPending = false;
-    onTokenChanged?.call(_token!);
+    await onTokenChanged?.call(_token!);
   }
 
   void _notifySessionExpired() {
@@ -246,6 +286,15 @@ class FileBrowserClient {
     final isRenew = req.extra[_kRenewMarker] == true;
     final alreadyRetried = req.extra[_kRetriedMarker] == true;
 
+    // Both supported versions return 500 for an all-failed resource
+    // PATCH, including permission denials. Re-read the authoritative grants.
+    final status = err.response?.statusCode;
+    if (wasAuthenticated &&
+        (req.uri.path == _endpoint('resources').path ||
+            req.uri.path == _endpoint('resources/download').path) &&
+        (status == 403 || (req.method == 'PATCH' && status == 500))) {
+      onAccessDenied?.call();
+    }
     if (!is401 ||
         !wasAuthenticated ||
         isRenew ||
@@ -256,7 +305,10 @@ class FileBrowserClient {
     }
 
     try {
-      await _renewToken();
+      // A parallel request may already have refreshed this bearer.
+      if (_renewing != null || req.headers['Authorization'] == 'Bearer $_token') {
+        await _renewToken();
+      }
     } catch (_) {
       _notifySessionExpired();
       handler.reject(
@@ -270,6 +322,10 @@ class FileBrowserClient {
       return;
     }
 
+    if (_token == null || req.extra[_kSourceRevision] != _sourceRevision) {
+      handler.next(err);
+      return;
+    }
     // Replay the original request once with the refreshed token.
     req.extra[_kRetriedMarker] = true;
     req.headers['Authorization'] = 'Bearer $_token';
@@ -376,7 +432,7 @@ class FileBrowserClient {
   /// The server replies 409 Conflict when the path exists and [override] is
   /// false.
   Uri uploadUri(String path,
-          {bool override = true,
+          {bool override = false,
           String? sourceName,
           bool fixedSource = false}) =>
       _scopedUri(
@@ -465,7 +521,11 @@ class FileBrowserClient {
 
   /// Creates a directory (`POST /api/resources?path=&source=&isDir=true`).
   Future<void> makeDirectory(String path) async {
+    final revision = _sourceRevision;
     await renewIfNeeded();
+    if (revision != _sourceRevision) {
+      throw StateError('Source changed during operation');
+    }
     await _dio.postUri(
       _scopedUri('resources', {'path': path, 'isDir': 'true'}),
       options: _authOptions(),
@@ -473,7 +533,11 @@ class FileBrowserClient {
   }
 
   Future<void> delete(String path) async {
+    final revision = _sourceRevision;
     await renewIfNeeded();
+    if (revision != _sourceRevision) {
+      throw StateError('Source changed during operation');
+    }
     await _dio.deleteUri(
       _scopedUri('resources', {'path': path}),
       options: _authOptions(),
@@ -492,20 +556,27 @@ class FileBrowserClient {
     required bool overwrite,
     required bool keepBoth,
   }) async {
+    final revision = _sourceRevision;
     await renewIfNeeded();
-    final s = _source;
+    if (revision != _sourceRevision) {
+      throw StateError('Source changed during operation');
+    }
+    final source = _source;
     await _dio.patchUri(
       _endpoint('resources'),
       data: jsonEncode({
         'action': action,
         'items': [
-          {'fromSource': s, 'fromPath': src, 'toSource': s, 'toPath': dst},
+          {'fromSource': source, 'fromPath': src, 'toSource': source, 'toPath': dst},
         ],
         'overwrite': overwrite,
         'rename': keepBoth,
       }),
-      options:
-          Options(headers: _bearer(), contentType: Headers.jsonContentType),
+      options: Options(
+        headers: _bearer(),
+        contentType: Headers.jsonContentType,
+        extra: {_kReplace: overwrite},
+      ),
     );
   }
 
@@ -520,8 +591,10 @@ class FileBrowserClient {
       _patch('copy', src, dst, overwrite: overwrite, keepBoth: keepBoth);
 
   /// Rename [from] to [to] within the same parent directory (`action:rename`).
+  /// Quantum ignores overwrite=false on a name collision. Request a suffix
+  /// if the destination exists, including one created during the rename.
   Future<void> rename(String from, String to) =>
-      _patch('rename', from, to, overwrite: false, keepBoth: false);
+      _patch('rename', from, to, overwrite: false, keepBoth: true);
 
   /// Full-text search under [scope] for [query] in the current source.
   ///
@@ -552,9 +625,13 @@ class FileBrowserClient {
   /// source name. Each entry carries the source's disk usage when reported.
   Future<Map<String, FbSource>> listSources() async {
     await renewIfNeeded();
+    return _sources(_authOptions());
+  }
+
+  Future<Map<String, FbSource>> _sources(Options options) async {
     final resp = await _dio.getUri(
       _endpoint('settings/sources'),
-      options: _authOptions(),
+      options: options,
     );
     final map = _asMap(resp.data);
     final out = <String, FbSource>{};
@@ -564,6 +641,29 @@ class FileBrowserClient {
       }
     });
     return out;
+  }
+
+  /// These lookups also run inside renewal. A failed lookup must not
+  /// recursively trigger another renew or send a stale profile to the UI.
+  Future<FbPermissions> permissionsFor(String username, String sourceName,
+      {FbSource? sourceInfo}) async {
+    final token = _token;
+    if (token == null || sourceName.isEmpty) return const FbPermissions.unknown();
+    final options = Options(
+      headers: _bearer(),
+      extra: const {_kRetriedMarker: true},
+      receiveTimeout: const Duration(seconds: 10),
+    );
+    final source = sourceInfo ?? (await _sources(options))[sourceName];
+    if (source == null || source.name != sourceName || token != _token) {
+      return const FbPermissions.unknown();
+    }
+    final response = await _dio.getUri(
+      _endpoint('users').replace(queryParameters: {'username': 'self'}),
+      options: options,
+    );
+    return FbPermissions.fromSelf(_asMap(response.data),
+        username: username, source: source);
   }
 
   /// Disk usage for the current source, derived from [listSources]. Null when no
@@ -654,20 +754,6 @@ class FileBrowserClient {
         .whereType<Map>()
         .map((m) => FbShare.fromJson(m.cast<String, dynamic>()))
         .toList();
-  }
-
-  static FbUser _decodeUser(String jwt, {String username = ''}) {
-    final parts = jwt.split('.');
-    if (parts.length != 3) {
-      return FbUser(username: username, canCreate: false, canModify: false);
-    }
-    final payload = utf8.decode(
-      base64Url.decode(base64Url.normalize(parts[1])),
-    );
-    return FbUser.fromClaims(
-      jsonDecode(payload) as Map<String, dynamic>,
-      username: username,
-    );
   }
 
   static DateTime? _tokenExpiry(String jwt) {

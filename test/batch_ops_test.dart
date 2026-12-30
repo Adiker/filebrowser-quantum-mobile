@@ -110,9 +110,44 @@ void main() {
       expect(ps, hasLength(2));
       expect(ps.every((r) => body(r)['action'] == 'copy'), isTrue);
       expect(ps.every((r) => body(r)['overwrite'] == false), isTrue);
-      expect(ps.every((r) => body(r)['rename'] == false), isTrue);
+      // Protect even writable destinations from a collision after the probe.
+      expect(ps.every((r) => body(r)['rename'] == true), isTrue);
       expect(ps.map((r) => item0(r)['toPath']),
           containsAll(['/dest/x.txt', '/dest/y.txt']));
+    });
+
+    test('copy without modify protects against a late collision', () async {
+      final (client, adapter) = clientWith({});
+      final result = await runTransferBatch(
+        client: client,
+        op: TransferOp.copy,
+        items: [_file('/a/x.txt')],
+        destDir: '/dest',
+        canReplace: () => false,
+        onConflict: (_, _) async => fail('no initial conflict'),
+      );
+      expect(result.succeeded, 1);
+      expect(body(patches(adapter).single)['rename'], isTrue);
+      expect(body(patches(adapter).single)['overwrite'], isFalse);
+    });
+
+    test('revoking modify during a conflict prevents stale overwrite',
+        () async {
+      final (client, adapter) = clientWith({'/dest/x.txt'});
+      var modify = true;
+      final result = await runTransferBatch(
+        client: client,
+        op: TransferOp.copy,
+        items: [_file('/a/x.txt')],
+        destDir: '/dest',
+        canReplace: () => modify,
+        onConflict: (_, _) async {
+          modify = false;
+          return ConflictChoice.overwrite;
+        },
+      );
+      expect(result.aborted, isTrue);
+      expect(patches(adapter), isEmpty);
     });
 
     test('conflict + overwrite -> PATCH carries overwrite=true', () async {

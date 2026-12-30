@@ -53,6 +53,11 @@ class ChunkedUploadTask {
 
   final FileBrowserClient _client;
   final String? _source;
+
+  /// The in-memory engine keeps its own authenticated client and source.
+  bool belongsTo(FileBrowserClient client) =>
+      identical(_client, client) && _source == client.source;
+
   final String remotePath;
   final String localFilePath;
   final bool override;

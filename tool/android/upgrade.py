@@ -72,9 +72,42 @@ def launch():
     shell("am", "start", "-W", "-n", APP + "/com.filebrowser_quantum_mobile.MainActivity")
 
 
+def login_counts():
+    # Count only the request method, route and status, never the query or body.
+    lines = (SERVER / "server.log").read_text().splitlines()
+    posts = [line for line in lines if "POST" in line and "/api/auth/login" in line]
+    return len(posts), sum(bool(re.search(r"POST +\| 200 ", line)) for line in posts)
+
+
 def login_count():
-    return sum("POST" in s and "200" in s and "/api/auth/login" in s
-               for s in (SERVER / "server.log").read_text().splitlines())
+    return login_counts()[1]
+
+
+def submit_login(credentials):
+    before, successes = login_counts()
+    try:
+        # Flutter changes the set of exposed fields as focus moves. Traverse
+        # the real form with the hardware keyboard on both APK versions.
+        tap(0)
+        shell("input", "text", f"http://127.0.0.1:{PORT}")
+        for value in credentials:
+            shell("input", "keyevent", "TAB")
+            time.sleep(0.5)
+            shell("input", "text", value)
+        ime = shell("dumpsys input_method | grep -c 'mInputShown=true' || true") != "0"
+        fields = [n for n in nodes() if n.get("class") == "android.widget.EditText"]
+        print("Login fields visible:", len(fields), "IME shown:", ime)
+        if ime:
+            shell("input", "keyevent", "BACK")
+        if not find("Continue"):
+            print("Moving keyboard focus out of the last field")
+            shell("input", "keyevent", "TAB")
+        tap("Continue")
+        tap("Connect over HTTP")
+        wait_for("successful form login", lambda: login_count() > successes)
+    finally:
+        attempts, accepted = login_counts()
+        print("Form login requests:", attempts - before, "accepted:", accepted - successes)
 
 
 def download(name):
@@ -125,6 +158,32 @@ def play():
     print("Video playback verified on device")
 
 
+def update_result():
+    # Report only known categories. A parsing, certificate or unexpected
+    # error is fatal. No UI text, remote response or request details in logs.
+    items = nodes()
+    labels = [n.get("text", "") + "\n" + n.get("content-desc", "") for n in items]
+    for text in labels:
+        if "Update failed" not in text:
+            continue
+        status = re.search(r"GitHub HTTP ([0-9]{3})", text)
+        if status:
+            code = int(status[1])
+            if code in (403, 429) or 500 <= code < 600:
+                return f"HTTP {code}"
+            raise RuntimeError(f"Update check HTTP {code}")
+        if "HandshakeException" in text or "CERTIFICATE" in text:
+            raise RuntimeError("Update check TLS failure")
+        if "TimeoutException" in text or "SocketException" in text:
+            return "transport failure"
+        if any(term in text for term in ("FormatException", "Invalid ", "Not a stable", "Missing ")):
+            raise RuntimeError("Update check response parsing or validation failed")
+        raise RuntimeError("Update check failed with unclassified error")
+    if any("You have the latest version." in text.splitlines() for text in labels):
+        return "latest"
+    return None
+
+
 def check_updater():
     tap("More options")
     tap("Status")
@@ -132,8 +191,17 @@ def check_updater():
     shell("input", "swipe", width // 2, height * 4 // 5, width // 2, height // 5, 350)
     tap("App updates")
     wait_for("installed candidate version", lambda: find(os.environ["TAG"][1:]))
-    tap("Check for updates")
-    wait_for("update check result", lambda: find("You have the latest version."))
+    # The live GitHub request can be rate limited on a shared runner.
+    # Retry transient failures through the UI and still require real success.
+    for delay in (0, 60, 120):
+        time.sleep(delay)
+        tap("Check for updates")
+        result = wait_for("update check result", update_result)
+        if result == "latest":
+            break
+        print("Manual update check:", result)
+    else:
+        raise RuntimeError("Manual update check did not succeed")
     print("Manual update check verified on device")
     shell("input", "keyevent", "BACK")
     time.sleep(0.6)
@@ -151,19 +219,7 @@ def main(previous, candidate):
     config = (SERVER / "config.yaml").read_text()
     credentials = [re.search(rf'{key}: "([^"]+)"', config)[1]
                    for key in ("adminUsername", "adminPassword")]
-    # Traverse the actual form with the hardware keyboard. Android changes
-    # the visible accessibility nodes as individual Flutter fields gain focus.
-    tap(0)
-    shell("input", "text", f"http://127.0.0.1:{PORT}")
-    for value in credentials:
-        shell("input", "keyevent", "TAB")
-        time.sleep(0.5)
-        shell("input", "text", value)
-    if shell("dumpsys input_method | grep -c 'mInputShown=true' || true") != "0":
-        shell("input", "keyevent", "BACK")
-    tap("Continue")
-    tap("Connect over HTTP")
-    wait_for("successful login", login_count)
+    submit_login(credentials)
     print("Login with synthetic credentials and HTTP consent verified")
     retained = download("readme.txt")
     # Lock explicitly clears the JWT. Unlock must read the v10 credentials,

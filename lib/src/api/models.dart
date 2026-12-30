@@ -229,30 +229,93 @@ class FbResource {
   }
 }
 
-/// Minimal view of the authenticated user.
-///
-/// The session JWT carries permissions but not the username (its payload holds
-/// a `Permissions` object and the user id under `belongsTo`), so the username is
-/// supplied separately from the login form.
+/// A login identifies an account. The minimal session JWT does not carry
+/// file permissions, even for administrators.
 class FbUser {
-  FbUser({required this.username, required this.canCreate, required this.canModify});
+  const FbUser(
+      {required this.username,
+      this.permissions = const FbPermissions.unknown()});
 
   final String username;
-  final bool canCreate;
-  final bool canModify;
+  final FbPermissions permissions;
+}
 
-  /// Builds a user from the decoded JWT [claims]. The session token exposes a
-  /// top-level `Permissions` map (`create`/`modify`/…); [username] comes from
-  /// the credentials used to log in.
-  factory FbUser.fromClaims(Map<String, dynamic> claims, {String username = ''}) {
-    final perm = (claims['Permissions'] as Map<String, dynamic>?) ??
-        (claims['permissions'] as Map<String, dynamic>?) ??
-        const {};
-    return FbUser(
-      username: username,
-      canCreate: (perm['create'] ?? false) as bool,
-      canModify: (perm['modify'] ?? false) as bool,
-    );
+/// Effective capabilities for exactly one selected source. These only guide
+/// the UI. Quantum still authorizes every request, including path access rules.
+class FbPermissions {
+  const FbPermissions({
+    required this.view,
+    required this.download,
+    required this.create,
+    required this.modify,
+    required this.delete,
+    required this.share,
+  }) : known = true;
+
+  const FbPermissions.unknown()
+      : known = false,
+        view = false,
+        download = false,
+        create = false,
+        modify = false,
+        delete = false,
+        share = false;
+
+  final bool known;
+  final bool view;
+  final bool download;
+  final bool create;
+  final bool modify;
+  final bool delete;
+  final bool share;
+
+  // The app's destination picker stays within the selected source.
+  bool get copy => download && create;
+
+  bool canUpload({required bool overwrite}) =>
+      create && (!overwrite || modify);
+
+  factory FbPermissions.fromSelf(Map<String, dynamic> self,
+      {required String username, required FbSource source}) {
+    final scopes = self['scopes'];
+    if (username.isEmpty ||
+        self['username'] != username ||
+        source.name.isEmpty ||
+        source.readOnly == null ||
+        scopes is! List) {
+      return const FbPermissions.unknown();
+    }
+    // Both GetScopeForSourcePath and FilePermsForSourcePath use the first
+    // matching source. "scope" is the server-side root of the user's tree:
+    // / in the API already means that root, even when it is /team/alice.
+    for (final entry in scopes) {
+      if (entry is! Map || entry['name'] != source.name) continue;
+      final root = entry['scope'];
+      final flags = entry['permissions'];
+      if (root is! String ||
+          !root.startsWith('/') ||
+          root.split('/').contains('..') ||
+          flags is! Map ||
+          !const ['view', 'download', 'create', 'modify', 'delete']
+              .every((key) => flags[key] is bool)) {
+        return const FbPermissions.unknown();
+      }
+      final view = flags['view'] == true;
+      final writable = view && source.readOnly == false;
+      final global = self['permissions'];
+      return FbPermissions(
+        view: view,
+        download: view && flags['download'] == true,
+        create: writable && flags['create'] == true,
+        modify: writable && flags['modify'] == true,
+        delete: writable && flags['delete'] == true,
+        share: view &&
+            source.isPrivate == false &&
+            global is Map &&
+            global['share'] == true,
+      );
+    }
+    return const FbPermissions.unknown();
   }
 }
 
@@ -338,7 +401,12 @@ class FbUsage {
 /// index summary, carrying its display [name] and, when available, disk
 /// [usage]. The backing filesystem path is not exposed by this endpoint.
 class FbSource {
-  FbSource({required this.name, this.path, this.usage});
+  FbSource(
+      {required this.name, this.path, this.usage, this.readOnly, this.isPrivate});
+
+  /// Reported independently from the account's grants, including explicit false.
+  final bool? readOnly;
+  final bool? isPrivate;
 
   /// Source name — the key used for the `source=` query param on every
   /// path-scoped request.
@@ -353,6 +421,8 @@ class FbSource {
   factory FbSource.fromJson(String name, Map<String, dynamic> json) => FbSource(
         name: name,
         path: json['path'] as String?,
+        isPrivate: json['private'] is bool ? json['private'] as bool : null,
+        readOnly: json['readOnly'] is bool ? json['readOnly'] as bool : null,
         usage: FbUsage.fromJsonOrNull(json),
       );
 }

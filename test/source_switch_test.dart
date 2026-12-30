@@ -5,12 +5,12 @@ import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:filebrowser_mobile/src/api/filebrowser_client.dart';
-import 'package:filebrowser_mobile/src/api/models.dart';
 import 'package:filebrowser_mobile/src/auth/auth_controller.dart';
 import 'package:filebrowser_mobile/src/data/preferences_store.dart';
 import 'package:filebrowser_mobile/src/transfers/transfer_service.dart';
 import 'package:filebrowser_mobile/src/ui/browser_screen.dart';
 
+import 'support/permissions.dart';
 import 'support/fakes.dart';
 import 'support/l10n.dart';
 import 'support/mock_adapter.dart';
@@ -63,8 +63,7 @@ void main() {
         FileBrowserClient(baseUrl: 'https://example.com', adapter: adapter)
           ..adoptToken('token')
           ..setSource('alpha');
-    final auth = FakeAuth(client,
-        FbUser(username: 'user', canCreate: true, canModify: true), prefs);
+    final auth = FakeAuth(client, testUser(username: 'user'), prefs);
     await tester.pumpWidget(MultiProvider(
       providers: [
         Provider<PreferencesStore>.value(value: prefs),

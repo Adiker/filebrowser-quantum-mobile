@@ -8,6 +8,8 @@ After login, a single source is selected automatically; if several are available
 
 Use item actions or select several items for copy, move, delete and download. A destination picker is available for copy and move. Create folders, rename items, and inspect file details; checksums are calculated on request. The status screen shows account, storage usage and available server capabilities.
 
+**Status** shows the write permissions for the current source. **Read-only** means you can view files but cannot change them. If you see **Permissions unavailable**, pull down to refresh. Creating a new file and replacing an existing one require different permissions. Without permission to modify, choose **Keep both** or **Skip** when names match. If you rename a file to a name already in use, Quantum adds a number to the new name and keeps both files.
+
 ## Viewing and sharing
 
 Open images in the gallery, play video, or preview text. Video playback uses the server download endpoint and requires download permission. Viewer menus also offer file actions. Create a server share link with optional password and expiry, manage existing links, or send local copies through Android's share sheet. Sending copies first downloads them to app cache; transfers over 100 MiB require confirmation. Folders cannot be sent as copies.

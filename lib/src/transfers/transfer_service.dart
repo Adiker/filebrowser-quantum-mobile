@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../api/filebrowser_client.dart';
+import '../api/models.dart';
 import 'chunked_upload_task.dart';
 import 'transfer_record.dart';
 
@@ -220,15 +221,19 @@ class TransferService {
   /// go through the resumable [ChunkedUploadTask]; smaller ones as a single
   /// background binary POST (which also keeps running when the app is closed).
   /// [token] authenticates the single-POST path; the chunked path rides
-  /// [client]'s own token handling.
-  Future<String> upload({
+  /// [client]'s own token handling. If [canStart] reports a changed target
+  /// or revoked permission after preparing the file, return null without
+  /// starting either engine.
+  Future<String?> upload({
     required FileBrowserClient client,
     required String remotePath,
     required String localFilePath,
     required String token,
+    required bool Function() canStart,
     bool override = false,
   }) async {
     final size = await File(localFilePath).length();
+    if (!canStart()) return null;
     if (size > defaultUploadChunkSize) {
       return _uploadChunked(
         client: client,
@@ -241,6 +246,7 @@ class TransferService {
     // filename, so split the absolute path the file picker gave us.
     final (baseDirectory, directory, filename) =
         await Task.split(filePath: localFilePath);
+    if (!canStart()) return null;
     final task = UploadTask(
       url: client.uploadUri(remotePath, override: override).toString(),
       filename: filename,
@@ -280,6 +286,40 @@ class TransferService {
     _emit();
     unawaited(task.start());
     return id;
+  }
+
+  /// A retry must not reuse an earlier source's grants, or attach a fresh
+  /// bearer to a URL from another server. Check again after session refresh.
+  bool canContinue(TransferRecord record, FileBrowserClient? client,
+      FbPermissions grants) {
+    if (client == null || client.source == null) return false;
+    switch (record) {
+      case ChunkedUploadRecord():
+        final task = _chunkedTasks[record.id];
+        return task != null &&
+            task.belongsTo(client) &&
+            grants.canUpload(overwrite: task.override);
+      case TaskTransferRecord(:final task):
+        final uri = Uri.tryParse(task.url);
+        if (uri == null || !uri.hasAuthority) return false;
+        final query = uri.queryParametersAll;
+        final source = query['source'];
+        if (source == null || source.length != 1 || source.single != client.source) {
+          return false;
+        }
+        final endpoint = record.isUpload
+            ? client.uploadUri('/')
+            : client.rawDownloadUri('/');
+        if (uri.replace(query: '') != endpoint.replace(query: '')) return false;
+        if (!record.isUpload) return grants.download;
+        final flags = query['override'];
+        if (flags == null || flags.length != 1) return false;
+        return switch (flags.single) {
+          'true' => grants.canUpload(overwrite: true),
+          'false' => grants.canUpload(overwrite: false),
+          _ => false,
+        };
+    }
   }
 
   /// Pause a running transfer: a pausable download in `background_downloader`,

@@ -8,6 +8,8 @@ Po zalogowaniu pojedyncze źródło jest wybierane automatycznie; przy kilku źr
 
 Użyj akcji elementu lub zaznacz kilka pozycji, aby je skopiować, przenieść, usunąć lub pobrać. Przy kopiowaniu i przenoszeniu dostępny jest wybór folderu docelowego. Możesz tworzyć foldery, zmieniać nazwy i sprawdzać szczegóły pliku; sumy kontrolne są obliczane na żądanie. Ekran stanu pokazuje konto, zajętość dysku i dostępne możliwości serwera.
 
+Ekran **Status** pokazuje uprawnienia do zapisu w wybranym źródle. **Read-only** oznacza, że możesz przeglądać pliki bez możliwości ich zmiany. Jeśli widzisz **Permissions unavailable**, przeciągnij ekran w dół, aby odświeżyć dane. Tworzenie i zastępowanie plików wymaga różnych uprawnień. Bez prawa do modyfikacji przy konflikcie nazw wybierz **Keep both** (zachowaj oba) lub **Skip** (pomiń). Jeśli podczas zmiany nazwy pliku podasz zajętą nazwę, Quantum doda do niej numer i zachowa oba pliki.
+
 ## Podgląd i udostępnianie
 
 Otwieraj obrazy w galerii, odtwarzaj filmy i wyświetlaj tekst. Odtwarzanie wideo korzysta z endpointu pobierania serwera i wymaga uprawnienia do pobierania plików. Menu podglądu zawiera również akcje pliku. Możesz utworzyć link serwera z opcjonalnym hasłem i terminem wygaśnięcia, zarządzać istniejącymi linkami lub przekazać lokalne kopie przez menu udostępniania Androida. Przed przekazaniem kopie są pobierane do pamięci podręcznej; transfer przekraczający 100 MiB wymaga potwierdzenia. Folderów nie można przekazać jako kopii.

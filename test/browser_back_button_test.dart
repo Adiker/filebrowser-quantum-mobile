@@ -12,6 +12,7 @@ import 'package:filebrowser_mobile/src/transfers/transfer_service.dart';
 import 'package:filebrowser_mobile/src/ui/browser_screen.dart';
 import 'package:filebrowser_mobile/src/ui/video_player_screen.dart';
 
+import 'support/permissions.dart';
 import 'support/l10n.dart';
 import 'support/mock_adapter.dart';
 
@@ -82,8 +83,7 @@ void main() {
         baseUrl: 'https://demo.example.com', adapter: MockAdapter(_tree))
       ..adoptToken('tok')
       ..setSource('files');
-    final auth = _FakeAuth(client,
-        FbUser(username: 'u', canCreate: true, canModify: true), prefs);
+    final auth = _FakeAuth(client, testUser(), prefs);
     await tester.pumpWidget(MultiProvider(
       providers: [
         Provider<PreferencesStore>.value(value: prefs),

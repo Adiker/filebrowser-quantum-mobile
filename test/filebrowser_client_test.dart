@@ -11,11 +11,12 @@ String _b64(Map<String, dynamic> m) =>
     base64Url.encode(utf8.encode(jsonEncode(m))).replaceAll('=', '');
 
 /// Build a quantum session JWT with the given expiry (seconds since epoch).
-/// The session token carries a top-level `Permissions` object and no username.
+/// MinimalAuthToken contains only registered claims.
 String makeJwt(int expEpoch) => '${_b64({'alg': 'HS256'})}.${_b64({
           'exp': expEpoch,
           'iss': 'FileBrowser Quantum',
-          'Permissions': {'create': true, 'modify': true}
+          'iat': expEpoch - 7200,
+          'jti': 'synthetic-session'
         })}.sig';
 
 int get _nowS => DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -50,11 +51,8 @@ void main() {
       // password is URL-encoded into the X-Password header.
       expect(req.headers['X-Password'], Uri.encodeComponent('p^ss word'));
       expect(req.headers['X-Secret'], '123456');
-      // username comes from the form (the token carries no username), perms from
-      // the JWT's Permissions claim.
       expect(user.username, 'alice');
-      expect(user.canCreate, isTrue);
-      expect(user.canModify, isTrue);
+      expect(user.permissions.known, isFalse);
     });
   });
 
@@ -321,13 +319,15 @@ void main() {
         expect(body['rename'], true);
       });
 
-      test('rename uses action=rename', () async {
+      test('rename preserves an existing destination', () async {
         final (client, adapter) = makeClient(
             (_) => MockAdapter.json({'succeeded': [], 'failed': []}));
         await client.rename('/old name', '/new name');
         final body = jsonDecode(adapter.requests.last.data as String)
             as Map<String, dynamic>;
         expect(body['action'], 'rename');
+        expect(body['overwrite'], isFalse);
+        expect(body['rename'], isTrue);
         expect((body['items'] as List).single, {
           'fromSource': 'mydisk',
           'fromPath': '/old name',

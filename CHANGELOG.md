@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The release workflow
 (`.github/workflows/release.yml`) can publish a signed GitHub Release from the version in `pubspec.yaml` and
 uses the matching `## x.y.z` section of this file as the release notes.
 
+## 0.7.3
+
+- Fix incorrect read-only status on Quantum 2.0.2 and 2.1.0. File actions now
+  follow the selected source and account permissions. Overwrite is available
+  only with permission to modify the destination.
+- Keep both files if the new name is already in use during a rename.
+- Refresh permissions after unlock, renewal and source changes. Status shows
+  when permissions are unavailable. You can retry by pulling down to refresh.
+- Prevent a delayed session update from restoring an old sign-in after
+  locking the app, forgetting an account or changing accounts.
+
 ## 0.7.2
 
 - Exclude all nine Android app storage domains from cloud backup and device

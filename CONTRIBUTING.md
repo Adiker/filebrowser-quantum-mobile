@@ -36,6 +36,13 @@ make e2e       # start the server, run integration tests, stop it
 
 `tool/serve.sh` downloads Quantum `v2.0.2-stable` by default and stores generated data in `.quantum-test/`. Set `FB_TEST_RELEASE` to choose another release, `FB_TEST_WORK_DIR` to isolate its data, and `FB_TEST_URL` / `FB_TEST_PORT` when configuring the endpoint and server port. The harness seeds test credentials and data; use it only as a test server. For an already-running server, use `FB_TEST_URL=... flutter test --tags integration --run-skipped`.
 
+For the full permission suite, run the following from the project root. The fixture starts a temporary loopback server with synthetic accounts and three sources, then removes its data. CI also drives a debug build through the Android 12 login screen and system file picker on a disposable emulator.
+
+```bash
+FB_TEST_RELEASE=v2.0.2-stable python3 tool/permission_fixture.py flutter test --tags integration --run-skipped
+FB_TEST_RELEASE=v2.1.0-stable python3 tool/permission_fixture.py flutter test --tags integration --run-skipped
+```
+
 ## Localization and documentation
 
 Edit `lib/l10n/app_en.arb`, preserving placeholders, then run `flutter gen-l10n` and include the generated localization files. New locales need an appropriate ARB file and translations. Update the English and Polish user guides together for user-facing changes; update [ARCHITECTURE.md](ARCHITECTURE.md) for technical changes and [CHANGELOG.md](CHANGELOG.md) for user-visible changes. See [AGENTS.md](AGENTS.md) for project-specific guardrails.
@@ -44,6 +51,6 @@ Edit `lib/l10n/app_en.arb`, preserving placeholders, then run `flutter gen-l10n`
 
 Update `version: X.Y.Z+build` in `pubspec.yaml` and add a matching `## X.Y.Z` section to `CHANGELOG.md`. Increasing the build number alone does not create a new release version. Run the GitHub Actions **Release** workflow manually on the intended commit. It validates, builds and uploads a signed APK artifact. Select **publish** only after a successful rehearsal to create the `vX.Y.Z` tag and GitHub Release. If the tag already exists, a publish run skips the build and release steps.
 
-Rehearse with **publish** off. Both modes download the previous stable APK and the current run’s signed artifact on separate disposable Android 12 runners. The tests use the login form, lock the app, install the new APK in place and unlock it against local Quantum 2.0.2 and 2.1.0 servers. They check marker retention, private downloads, the update screen and video playback. These checks require a GitHub-hosted Linux runner with KVM. A publish run builds again and repeats these checks on its own artifact. Only the publication job can write a release, and it verifies the tested APK digest again before upload.
+Rehearse with **publish** off. Both modes download the previous stable APK and the current run’s signed artifact on separate disposable Android 12 runners. The tests install the new APK in place against local Quantum 2.0.2 and 2.1.0 servers. Each server version gets independent jobs for a locked account and for cached sessions with saved source selections. All four jobs must pass. Restricted accounts verify file permissions and upload conflicts in both transfer engines. They check marker retention, private downloads, the update screen and video playback. These checks require a GitHub-hosted Linux runner with KVM. A publish run builds again and repeats these checks on its own artifact. Only the publication job can write a release, and it verifies the tested APK digest again before upload.
 
 The workflow requires the four Android signing secrets listed in [release.yml](.github/workflows/release.yml). It checks the application ID, release signature and compatibility with the previous stable release. Preserve the signing key and increase `versionCode` for in-place updates. Local release builds without configured signing fall back to the debug key; never distribute a debug-signed APK. Do not commit keystores, passwords or `android/key.properties`.

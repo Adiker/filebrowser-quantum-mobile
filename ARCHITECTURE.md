@@ -14,6 +14,10 @@ This is a Flutter Android client for a self-hosted FileBrowser Quantum server. F
 
 `AuthController` stores the server URL and credentials through `SecureStore`, then signs in directly and selects a source. On subsequent unlock, a supported device uses Android's biometric/device credential prompt; an unsupported device proceeds without that prompt. A valid cached JWT is reused, otherwise the stored credentials allow direct login. Tokens are refreshed when needed; the API client makes at most one renewal and replay attempt after a 401. A consumed request stream cannot be replayed automatically.
 
+Quantum 2.0.2 and 2.1.0 issue minimal JWTs without file permissions. On login, cached unlock, renewal and source changes, the client reads the first matching source in the current user's `scopes`. The API root `/` already points to that scope, including a nested home directory. The source's `readOnly` flag blocks writes. Missing or invalid grants leave actions disabled until a successful refresh. The server enforces path access on every request.
+
+Within one source, copying requires download and create, moving or renaming requires modify, and deleting requires delete. Uploading requires create. Replacing a destination also requires modify. For copies and moves without an explicit overwrite choice, PATCH uses `rename: true` even if the initial existence check found no collision, so the server can version a target created in the meantime.
+
 `flutter_secure_storage` 11 cannot migrate Android data written with the legacy v9 ciphers or EncryptedSharedPreferences directly. All published releases with the current application ID (starting with v0.5.0) use v10, which migrates legacy data when accessed. Users of custom builds with the current application ID and unmigrated v9 data must first run a v10-based build and access the store before upgrading to v11, or sign in again. The release workflow tests the previous stable APK and the signed candidate on a clean Android 12 emulator. It locks the app before installing the update, so unlock must authenticate with the saved credentials and HTTP consent after the cached token has been cleared.
 
 A missing URL scheme defaults to HTTPS. Explicit HTTP requires consent for the normalized server address; credentials, tokens and files are unencrypted over HTTP. API redirects are rejected to avoid forwarding sensitive headers; image and background-transfer requests do not follow redirects. Android video playback rejects cross-protocol redirects. Changes in these paths require targeted security and device validation.
@@ -40,7 +44,8 @@ passed as query parameters (not URL segments), and every path-scoped call carrie
 | ------------ | ------------------------------------------------------------------------ |
 | Login        | `POST /api/auth/login?username=<u>` , headers `X-Password`, `X-Secret` → JWT text |
 | Renew        | `POST /api/auth/renew` → JWT text                                         |
-| Sources      | `GET /api/settings/sources` → `{ "<S>": { used, usedAlt, total, … } }`    |
+| Account      | `GET /api/users?username=self` → `username`, `permissions`, `scopes[].{name, scope, permissions}` |
+| Sources      | `GET /api/settings/sources` → `{ "<S>": { readOnly, private, used, usedAlt, total, … } }`    |
 | List dir     | `GET /api/resources?path=<p>&source=<S>` → `{folders[], files[]}`         |
 | Checksum     | `GET /api/resources?path=<p>&source=<S>&checksum=<algo>`                  |
 | Download     | `GET /api/resources/download?source=<S>&file=<p>` (repeat `file=` + `algo=zip` to bundle) |
