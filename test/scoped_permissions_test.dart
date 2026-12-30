@@ -602,6 +602,45 @@ void main() {
       },
     );
 
+    for (final grant in ['allowed', 'revoked', 'unknown']) {
+      test(
+        'late picker resume during chunk preparation checks $grant',
+        () async {
+          await login();
+          await auth.ensureFreshSession();
+          final pending = delayed = Completer<ResponseBody>();
+          started = Completer<void>();
+          final resumed = auth.ensureFreshSession();
+          await started!.future;
+          final chunk = auth.client!.uploadChunk(
+            '/large.bin',
+            offset: 0,
+            totalSize: 1,
+            bytes: Uint8List(1),
+            sessionId: 'late-resume',
+          );
+          final result = expectLater(
+            chunk,
+            grant == 'allowed' ? completes : throwsA(isA<DioException>()),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          final posts = adapter.requests.where(
+            (r) => r.uri.path.endsWith('/resources'),
+          );
+          expect(posts, isEmpty);
+          pending.complete(
+            MockAdapter.json(
+              _self('alice', [_scope('files', write: grant == 'allowed')]),
+              status: grant == 'unknown' ? 503 : 200,
+            ),
+          );
+          await resumed;
+          await result;
+          expect(posts, hasLength(grant == 'allowed' ? 1 : 0));
+        },
+      );
+    }
+
     test('an in-flight operation cannot follow a source switch', () async {
       await login();
       final client = auth.client!;

@@ -233,6 +233,7 @@ class TransferService {
     bool override = false,
   }) async {
     final size = await File(localFilePath).length();
+    await client.pendingSessionRefresh?.call();
     if (!canStart()) return null;
     if (size > defaultUploadChunkSize) {
       return _uploadChunked(

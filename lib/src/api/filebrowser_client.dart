@@ -41,8 +41,17 @@ class FileBrowserClient {
     if (adapter != null) _dio.httpClientAdapter = adapter;
     _dio.interceptors.add(
       InterceptorsWrapper(
-        onRequest: (request, handler) {
+        onRequest: (request, handler) async {
           request.extra.putIfAbsent(_kSourceRevision, () => _sourceRevision);
+          // Android can resume after file picking has already returned.
+          // Wait for that refresh, without initiating another profile lookup.
+          if (request.extra[_kUploadBytes] != null) {
+            final pending = pendingSessionRefresh?.call();
+            if (pending != null) {
+              await pending;
+              request.headers.addAll(authHeaders);
+            }
+          }
           // Runs for the first send and for a 401 replay after grants refresh.
           if (request.extra[_kUploadBytes] != null && canUpload != null &&
               (request.extra[_kSourceRevision] != _sourceRevision ||
@@ -99,6 +108,7 @@ class FileBrowserClient {
   int get sourceRevision => _sourceRevision;
   bool Function()? canReplace;
   bool Function(bool overwrite)? canUpload;
+  Future<void>? Function()? pendingSessionRefresh;
 
   // Process-local identity shared only across unlocks of the same credentials.
   Object? uploadOwner;
@@ -133,6 +143,7 @@ class FileBrowserClient {
     onAccessDenied = null;
     onSessionExpired = null;
     canReplace = null;
+    pendingSessionRefresh = null;
     canUpload = (_) => false;
     uploadOwner = null;
     _token = null;

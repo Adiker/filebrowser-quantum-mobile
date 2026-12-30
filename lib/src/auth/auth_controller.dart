@@ -437,6 +437,7 @@ class AuthController extends ChangeNotifier {
   void _wireClient(FileBrowserClient client) {
     _client = client;
     client.uploadOwner = _credentialsId;
+    client.pendingSessionRefresh = () => _freshness;
     client.canUpload = (overwrite) =>
         _client == client && permissions.canUpload(overwrite: overwrite);
     client.canReplace = () => _client == client && permissions.modify;
