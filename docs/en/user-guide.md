@@ -26,6 +26,8 @@ Share files from another Android app into this app and choose a destination to u
 
 The transfers screen shows progress. Downloads and small uploads use Android's background transfer service and notifications. Uploads larger than 10 MiB are sent in sequential chunks by the app process, with pause/resume and retries; Android can stop these uploads if the app is killed in the background. A graceful in-app pause preserves the server-side partial upload, but a network error mid-chunk causes a retry from the beginning.
 
+If the server rejects your saved session during unlock, the app tries your saved credentials once. After locking and unlocking, retry a paused or failed large upload from Transfers with the same account and source. The app checks current permissions and starts at byte zero with a new upload session. Replacing a file also requires permission to modify it.
+
 When an upload conflicts with an existing path, choose overwrite, skip or keep both. Download destinations use Android's storage picker; available locations and behavior vary by Android version.
 
 ## Troubleshooting

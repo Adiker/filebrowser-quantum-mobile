@@ -74,6 +74,8 @@ Folder details reuse directory listings only on demand. A cancellable depth-firs
 
 Downloads and small uploads use `background_downloader` and Android foreground-service notifications. Uploads larger than the 10 MiB chunk size use `ChunkedUploadTask` in the app process, with sequential offsets. A graceful pause signals the server to preserve the partial file; a transport error mid-chunk restarts from zero. Process termination can interrupt the chunked path. The transfer record unifies progress for both engines. Android SAF handles destination selection, while intent filters receive shared files and Android's share/open handlers hand files to other apps.
 
+The upload interceptor checks the source revision and current create/modify grants before every chunk, including a replay after renewal. A process-local identity survives a lock but rotates on setup or credential removal. Explicit retries after unlock require this identity, server and source to match. A replacement client starts with a new upload ID and offset zero. Cached-session discovery owns its single direct-login fallback during unlock so the normal expiry handler cannot start another login concurrently.
+
 The application ID is `com.adiker.filebrowser_quantum_mobile`; the Android namespace is separate. `MainActivity` uses `FlutterFragmentActivity` for `local_auth`. The manifest declares network, biometric, notification, foreground-service and package-install permissions, share intent filters and an update `FileProvider`. Android SDK versions and Java configuration are defined in `android/app/build.gradle.kts`.
 
 ## Updates and releases

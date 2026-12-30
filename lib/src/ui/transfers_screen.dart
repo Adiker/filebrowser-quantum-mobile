@@ -66,21 +66,13 @@ class _TransferTile extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     final loc = AppLocalizations.of(context);
     await auth.ensureFreshSession();
-    final token = auth.client?.token;
-    if (token == null) {
+    final client = auth.client;
+    if (client == null || client.token == null) {
       showErrorSnackBar(messenger, loc.errorSessionExpiredRetry);
       return;
     }
-    if (!context.mounted ||
-        target != auth.target ||
-        !transfers.canContinue(record, auth.client, auth.permissions)) {
-      return;
-    }
-    if (record.canResume) {
-      await transfers.resume(record);
-    } else {
-      await transfers.retry(record, token: token);
-    }
+    if (!context.mounted || target != auth.target) return;
+    await transfers.continueTransfer(record, client, auth.permissions);
   }
 
   @override

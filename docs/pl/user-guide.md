@@ -26,6 +26,8 @@ Możesz udostępnić pliki z innej aplikacji Androida do tego klienta i wybrać 
 
 Ekran transferów pokazuje postęp. Pobieranie oraz wysyłanie małych plików obsługuje usługa transferu Androida działająca w tle, która wyświetla powiadomienia. Pliki większe niż 10 MiB są wysyłane kolejno w częściach przez proces aplikacji, z możliwością wstrzymania, wznowienia i ponowienia; Android może przerwać wysyłanie po zabiciu aplikacji w tle. Poprawne wstrzymanie w aplikacji zachowuje częściowy plik na serwerze, ale błąd sieci w trakcie części powoduje ponowienie od początku.
 
+Jeśli serwer odrzuci zapisaną sesję przy odblokowaniu, aplikacja raz spróbuje zalogować się zapisanymi danymi. Po zablokowaniu i odblokowaniu aplikacji możesz ponowić wstrzymane lub nieudane wysyłanie dużego pliku na ekranie transferów. Wybierz to samo konto i źródło. Aplikacja sprawdzi aktualne uprawnienia i rozpocznie wysyłanie od początku w nowej sesji. Zastąpienie pliku wymaga też prawa do jego modyfikacji.
+
 W przypadku konfliktu z istniejącą ścieżką wybierz nadpisanie, pominięcie albo zachowanie obu plików. Miejsce pobierania wybiera się systemowym selektorem pamięci; dostępne lokalizacje i zachowanie zależą od wersji Androida.
 
 ## Rozwiązywanie problemów

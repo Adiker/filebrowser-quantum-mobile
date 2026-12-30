@@ -43,6 +43,18 @@ class FileBrowserClient {
       InterceptorsWrapper(
         onRequest: (request, handler) {
           request.extra.putIfAbsent(_kSourceRevision, () => _sourceRevision);
+          // Runs for the first send and for a 401 replay after grants refresh.
+          if (request.extra[_kUploadBytes] != null && canUpload != null &&
+              (request.extra[_kSourceRevision] != _sourceRevision ||
+                  request.uri.queryParameters['source'] != source ||
+                  !canUpload!(request.uri.queryParameters['override'] == 'true'))) {
+            handler.reject(DioException(
+              requestOptions: request,
+              type: DioExceptionType.cancel,
+              message: 'Upload permission changed',
+            ));
+            return;
+          }
           // Quantum PATCH does not check modify for a copy that replaces
           // a destination. Re-check even when replaying after a 401.
           if (request.extra[_kReplace] == true && canReplace?.call() == false) {
@@ -86,6 +98,10 @@ class FileBrowserClient {
   int _sourceRevision = 0;
   int get sourceRevision => _sourceRevision;
   bool Function()? canReplace;
+  bool Function(bool overwrite)? canUpload;
+
+  // Process-local identity shared only across unlocks of the same credentials.
+  Object? uploadOwner;
 
   /// Finish updating the session before continuing a renewed request.
   Future<void> Function(String token)? onTokenChanged;
@@ -117,6 +133,8 @@ class FileBrowserClient {
     onAccessDenied = null;
     onSessionExpired = null;
     canReplace = null;
+    canUpload = (_) => false;
+    uploadOwner = null;
     _token = null;
     _renewPending = false;
     _dio.close();
@@ -483,13 +501,14 @@ class FileBrowserClient {
     void Function(int sent, int total)? onSendProgress,
     CancelToken? cancelToken,
   }) async {
+    final revision = sourceRevision;
     await renewIfNeeded();
     await _dio.postUri(
       uploadUri(path,
           override: override, sourceName: sourceName, fixedSource: fixedSource),
       data: Stream<Uint8List>.fromIterable([bytes]),
       options: Options(
-        extra: {_kUploadBytes: bytes},
+        extra: {_kUploadBytes: bytes, _kSourceRevision: revision},
         headers: {
           ...?_bearer(),
           'X-File-Upload-Session': sessionId,

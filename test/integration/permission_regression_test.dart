@@ -388,7 +388,13 @@ void main() {
     bytes.last = 7;
     await file.writeAsBytes(bytes);
     await run(creator, false, 'HTTP 409');
-    await run(creator, true, 'HTTP 403');
+    await run(creator, true, 'Upload permission or source changed.');
+    // Exercise the server's independent denial too, without the UI grants.
+    final direct = FileBrowserClient(baseUrl: creator.baseUrl)
+      ..adoptToken(creator.token!)
+      ..setSource(creator.source!);
+    addTearDown(direct.endSession);
+    await run(direct, true, 'HTTP 403');
     final original = await writer.downloadBytes(path);
     expect(original.length, bytes.length);
     expect([original.first, original.last], [1, 0]);

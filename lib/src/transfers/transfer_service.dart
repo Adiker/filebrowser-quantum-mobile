@@ -41,8 +41,8 @@ String sharedDownloadsSubdir(String absoluteDir) {
 ///    resume mid-file and retry transient failures by themselves, but run in
 ///    the app process, so they need the app alive.
 ///
-/// [upload] picks the engine by file size; the actions ([pause], [resume],
-/// [cancel], [retry]) dispatch on the record's concrete type.
+/// [upload] picks the engine by file size; the actions ([pause], [_resume],
+/// [cancel], [_retry]) dispatch on the record's concrete type.
 ///
 /// Server specifics:
 ///  - Download:       GET `/api/resources/download?source=…&file=…` with the
@@ -338,8 +338,37 @@ class TransferService {
     }
   }
 
+  /// A new client cannot safely inherit an upload session or its offset.
+  /// Replace the engine only on an explicit user action after refresh.
+  Future<void> continueTransfer(TransferRecord record, FileBrowserClient client,
+      FbPermissions grants) async {
+    final token = client.token;
+    if (token == null || !canContinue(record, client, grants)) return;
+    if (record is ChunkedUploadRecord) {
+      final task = _chunkedTasks[record.id]!;
+      final current = task.snapshot;
+      if (!current.canRetry && !current.canResume) return;
+      if (!task.sameSession(client)) {
+        _pruneChunked((id) => id == record.id);
+        _records.remove(record.id);
+        _uploadChunked(
+          client: client,
+          localFilePath: task.localFilePath,
+          remotePath: task.remotePath,
+          override: task.override,
+        );
+        return;
+      }
+    }
+    if (record.canResume) {
+      await _resume(record);
+    } else if (record.canRetry) {
+      await _retry(record, token: token);
+    }
+  }
+
   /// Resume a paused transfer (see [pause]).
-  Future<bool> resume(TransferRecord record) async {
+  Future<bool> _resume(TransferRecord record) async {
     switch (record) {
       case TaskTransferRecord(:final task):
         if (task is! DownloadTask) return false;
@@ -370,7 +399,7 @@ class TransferService {
   /// reused — mutable header map — so its notification and identity are
   /// preserved); a chunked upload restarts from offset 0 and authenticates
   /// through its client, so [token] is not needed there.
-  Future<String> retry(TransferRecord record, {required String token}) async {
+  Future<String> _retry(TransferRecord record, {required String token}) async {
     switch (record) {
       case TaskTransferRecord(:final task):
         task.headers['Authorization'] = 'Bearer $token';
