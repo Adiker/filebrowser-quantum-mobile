@@ -26,8 +26,3 @@ adb wait-for-device
 [[ "$(adb shell id -u)" = 0 ]]
 adb reverse "tcp:$FB_TEST_PORT" "tcp:$FB_TEST_PORT"
 python3 -u tool/android/upgrade.py "$@"
-
-# upgrade.py requires a clean, disposable emulator and has just verified the
-# admin profile. Repeat the upgrade with restricted synthetic accounts only.
-adb uninstall com.adiker.filebrowser_quantum_mobile
-python3 tool/permission_fixture.py python3 -u tool/android/permissions.py "$2" "$1"

@@ -228,6 +228,9 @@ jobs:
       fail-fast: false
       matrix:
         quantum: [v2.0.2-stable, v2.1.0-stable]
+        # Each profile starts on a clean emulator. A network error in the
+        # manual update check must not suppress the permission tests.
+        profile: [retention, permissions]
     env:
       FB_TEST_RELEASE: ${{ matrix.quantum }}
       PREVIOUS: ${{ needs.release.outputs.previous }}
@@ -250,15 +253,24 @@ jobs:
             | jq -er --arg name "$old" '.assets[] | select(.name == $name) | .digest')"
           echo "${old_digest#sha256:}  $RUNNER_TEMP/$old" | sha256sum --check
       - name: Prepare video test tools
+        if: matrix.profile == 'retention'
         run: |
           if ! command -v ffmpeg; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
-      - name: Verify in-place upgrades, permissions, transfers and playback on Android 12
+      - name: Verify saved credentials, private files, updates and playback on Android 12
+        if: matrix.profile == 'retention'
         run: |
           tool/android/emulator.sh tool/android/upgrade.sh \
             "$RUNNER_TEMP/filebrowser-mobile-$PREVIOUS.apk" "filebrowser-mobile-$TAG.apk"
+
+      - name: Verify cached sessions, permissions and uploads on Android 12
+        if: matrix.profile == 'permissions'
+        run: |
+          tool/android/emulator.sh python3 tool/permission_fixture.py \
+            python3 -u tool/android/permissions.py "filebrowser-mobile-$TAG.apk" \
+            "$RUNNER_TEMP/filebrowser-mobile-$PREVIOUS.apk"
 
   publish:
     needs: [release, android-upgrade]

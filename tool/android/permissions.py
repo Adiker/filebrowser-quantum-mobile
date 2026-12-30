@@ -5,8 +5,9 @@ import re
 import sys
 import time
 
-from upgrade import (APP, PORT, SERVER, adb, find, launch, login_count, nodes,
-                     shell, tap, wait_for)
+from upgrade import (APP, PORT, SERVER, adb, find, launch, login_count, login_counts,
+                     nodes,
+                     shell, submit_login, tap, wait_for)
 
 ROOT = SERVER / "fbdata" / "Documents"
 
@@ -22,14 +23,7 @@ def back():
 
 def login(name):
     launch()
-    tap(0)
-    shell("input", "text", "http://127.0.0.1:" + PORT)
-    for value in (name, "admin12345"):
-        shell("input", "keyevent", "TAB")
-        time.sleep(0.5)
-        shell("input", "text", value)
-    tap("Continue")
-    tap("Connect over HTTP")
+    submit_login((name, "admin12345"))
     tap("files")
     visible("alpha.txt")
     print("Logged in through the form with nested source root:", name)
@@ -66,6 +60,7 @@ def upload(name):
 
 
 def install_profile(name, apk, previous):
+    print("Installing previous stable release" if previous else "Installing debug APK")
     adb("install", "--no-incremental", "-g", previous or apk)
     login(name)
     if not previous:
@@ -75,12 +70,12 @@ def install_profile(name, apk, previous):
         status("Read-only")
     # Unlike explicit Lock, updating while signed in preserves the JWT.
     # This also requires the selected source to survive in preferences.
-    before = login_count()
+    before = login_counts()
     adb("install", "--no-incremental", "-r", apk)
     launch()
     tap("Unlock")
     visible("alpha.txt")
-    if login_count() != before:
+    if login_counts() != before:
         raise AssertionError("Expected reuse of the valid saved session")
     print("Verified signed upgrade with cached session and saved source:", name)
 
@@ -183,6 +178,7 @@ if __name__ == "__main__":
             os.getenv("ANDROID_SERIAL") != "emulator-5554" or
             os.getenv("FB_TEST_PERMISSIONS") != "1" or
             shell("getprop ro.kernel.qemu") != "1" or
+            shell("getprop ro.build.version.sdk") != "31" or
             shell("pm", "list", "packages", APP)):
         raise RuntimeError("Expected a fresh disposable CI emulator and synthetic server")
     try:
