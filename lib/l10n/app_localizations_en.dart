@@ -405,6 +405,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get browserUploadBlocked =>
+      'Some files could not be queued. Check the destination and upload permissions.';
+
+  @override
   String get browserNothingToUpload => 'Nothing to upload';
 
   @override
@@ -462,6 +466,39 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorCopyAction => 'COPY';
+
+  @override
+  String get fileDetailsSource => 'Source';
+
+  @override
+  String get fileDetailsAccess => 'Source permissions';
+
+  @override
+  String get fileDetailsView => 'View';
+
+  @override
+  String get fileDetailsItems => 'Items (including nested)';
+
+  @override
+  String get folderCalculate => 'Calculate size and count';
+
+  @override
+  String get folderLimit => 'Folder too large to calculate safely.';
+
+  @override
+  String get folderFailed => 'Could not read the entire folder.';
+
+  @override
+  String get swipeLeft => 'List · Swipe left';
+
+  @override
+  String get swipeRight => 'List · Swipe right';
+
+  @override
+  String get swipeActions => 'Quick actions';
+
+  @override
+  String get swipeOff => 'Off';
 
   @override
   String get fileDetailsUnknown => 'Unknown';

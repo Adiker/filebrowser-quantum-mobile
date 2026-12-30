@@ -19,6 +19,13 @@ class AppearanceController extends ChangeNotifier {
         AppearanceMode.dark => ThemeMode.dark,
       };
 
+  SwipeAction swipe({required bool right}) => _prefs.swipe(right: right);
+
+  void setSwipe(SwipeAction value, {required bool right}) {
+    _prefs.setSwipe(value, right: right);
+    notifyListeners();
+  }
+
   void setMode(AppearanceMode value) {
     mode = value;
     notifyListeners();

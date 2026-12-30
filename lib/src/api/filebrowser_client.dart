@@ -41,8 +41,29 @@ class FileBrowserClient {
     if (adapter != null) _dio.httpClientAdapter = adapter;
     _dio.interceptors.add(
       InterceptorsWrapper(
-        onRequest: (request, handler) {
+        onRequest: (request, handler) async {
           request.extra.putIfAbsent(_kSourceRevision, () => _sourceRevision);
+          // Android can resume after file picking has already returned.
+          // Wait for that refresh, without initiating another profile lookup.
+          if (request.extra[_kUploadBytes] != null) {
+            final pending = pendingSessionRefresh?.call();
+            if (pending != null) {
+              await pending;
+              request.headers.addAll(authHeaders);
+            }
+          }
+          // Runs for the first send and for a 401 replay after grants refresh.
+          if (request.extra[_kUploadBytes] != null && canUpload != null &&
+              (request.extra[_kSourceRevision] != _sourceRevision ||
+                  request.uri.queryParameters['source'] != source ||
+                  !canUpload!(request.uri.queryParameters['override'] == 'true'))) {
+            handler.reject(DioException(
+              requestOptions: request,
+              type: DioExceptionType.cancel,
+              message: 'Upload permission changed',
+            ));
+            return;
+          }
           // Quantum PATCH does not check modify for a copy that replaces
           // a destination. Re-check even when replaying after a 401.
           if (request.extra[_kReplace] == true && canReplace?.call() == false) {
@@ -86,6 +107,11 @@ class FileBrowserClient {
   int _sourceRevision = 0;
   int get sourceRevision => _sourceRevision;
   bool Function()? canReplace;
+  bool Function(bool overwrite)? canUpload;
+  Future<void>? Function()? pendingSessionRefresh;
+
+  // Process-local identity shared only across unlocks of the same credentials.
+  Object? uploadOwner;
 
   /// Finish updating the session before continuing a renewed request.
   Future<void> Function(String token)? onTokenChanged;
@@ -117,6 +143,9 @@ class FileBrowserClient {
     onAccessDenied = null;
     onSessionExpired = null;
     canReplace = null;
+    pendingSessionRefresh = null;
+    canUpload = (_) => false;
+    uploadOwner = null;
     _token = null;
     _renewPending = false;
     _dio.close();
@@ -343,10 +372,13 @@ class FileBrowserClient {
   }
 
   /// Lists a directory. [path] is source-relative (`/` is the source root).
-  Future<FbResource> listDirectory(String path) async {
+  Future<FbResource> listDirectory(String path, {CancelToken? cancelToken}) async {
+    final revision = sourceRevision;
     await renewIfNeeded();
+    if (revision != sourceRevision) throw const SessionExpiredException();
     final resp = await _dio.getUri(
       _scopedUri('resources', {'path': path}),
+      cancelToken: cancelToken,
       options: _authOptions(),
     );
     final data = resp.data;
@@ -374,10 +406,13 @@ class FileBrowserClient {
   ///
   /// The resources endpoint returns the file metadata with a `checksums` map
   /// when asked for one; we return the hex digest for [algo].
-  Future<String> checksum(String path, {String algo = 'sha256'}) async {
+  Future<String> checksum(String path, {String algo = 'sha256', CancelToken? cancelToken}) async {
+    final revision = sourceRevision;
     await renewIfNeeded();
+    if (revision != sourceRevision) throw const SessionExpiredException();
     final resp = await _dio.getUri(
       _scopedUri('resources', {'path': path, 'checksum': algo}),
+      cancelToken: cancelToken,
       options: _authOptions(),
     );
     final map = _asMap(resp.data);
@@ -477,13 +512,14 @@ class FileBrowserClient {
     void Function(int sent, int total)? onSendProgress,
     CancelToken? cancelToken,
   }) async {
+    final revision = sourceRevision;
     await renewIfNeeded();
     await _dio.postUri(
       uploadUri(path,
           override: override, sourceName: sourceName, fixedSource: fixedSource),
       data: Stream<Uint8List>.fromIterable([bytes]),
       options: Options(
-        extra: {_kUploadBytes: bytes},
+        extra: {_kUploadBytes: bytes, _kSourceRevision: revision},
         headers: {
           ...?_bearer(),
           'X-File-Upload-Session': sessionId,

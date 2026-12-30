@@ -1,6 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:filebrowser_mobile/src/transfers/transfer_service.dart';
+import 'package:filebrowser_mobile/src/transfers/chunked_upload_task.dart';
+import 'package:filebrowser_mobile/src/ui/transfers_screen.dart';
+
+import 'package:background_downloader/background_downloader.dart'
+    show UploadTask;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:dio/dio.dart';
 import 'package:filebrowser_mobile/src/ui/status_screen.dart';
 import 'package:provider/provider.dart';
@@ -193,6 +202,8 @@ void main() {
     Completer<void>? started;
     late bool resourceDenied;
     late bool requireRenewal;
+    var rejectCache = false;
+    var rejectLogin = false;
     Completer<ResponseBody>? renewal;
     late Completer<void> renewing;
 
@@ -210,6 +221,8 @@ void main() {
       delayed = null;
       started = null;
       resourceDenied = false;
+      rejectCache = false;
+      rejectLogin = false;
       requireRenewal = false;
       renewal = null;
       renewing = Completer<void>();
@@ -222,6 +235,7 @@ void main() {
       adapter = MockAdapter((req) {
         switch (req.uri.path) {
           case '/fb/api/auth/login':
+            if (rejectLogin) return MockAdapter.text('', status: 401);
             return MockAdapter.text(token);
           case '/fb/api/auth/renew':
             if (!renewing.isCompleted) renewing.complete();
@@ -230,6 +244,10 @@ void main() {
           case '/fb/api/settings':
             return MockAdapter.json({}, status: 403);
           case '/fb/api/settings/sources':
+            if (rejectCache) {
+              rejectCache = false;
+              return MockAdapter.json({}, status: 401);
+            }
             return MockAdapter.json(sources);
           case '/fb/api/users':
             if (delayed != null) {
@@ -263,6 +281,163 @@ void main() {
       );
     });
     tearDown(() => auth.dispose());
+
+    for (final denied in [false, true]) {
+      test(
+        'cached JWT rejection falls back exactly once, rejected login $denied',
+        () async {
+          await login();
+          await auth.signOut();
+          await store.saveJwt(_token('cached'));
+          rejectCache = true;
+          rejectLogin = denied;
+          renewal = Completer<ResponseBody>()
+            ..complete(MockAdapter.text('', status: 401));
+          expect(await auth.unlockWithBiometrics(), !denied);
+          expect(
+            auth.stage,
+            denied ? AuthStage.locked : AuthStage.authenticated,
+          );
+          expect(
+            adapter.requests.where((r) => r.uri.path.endsWith('/login')),
+            hasLength(2),
+          );
+          expect(await store.readJwt(), denied ? isNull : token);
+        },
+      );
+    }
+
+    test('lock wins while cached session renewal is pending', () async {
+      await login();
+      await auth.signOut();
+      await store.saveJwt(_token('cached'));
+      rejectCache = true;
+      renewal = Completer<ResponseBody>();
+      final unlock = auth.unlockWithBiometrics();
+      await renewing.future;
+      expect(await auth.unlockWithBiometrics(), isFalse);
+      await auth.signOut(forget: true);
+      renewal!.complete(MockAdapter.text('', status: 401));
+      expect(await unlock, isFalse);
+      expect(auth.stage, AuthStage.needsSetup);
+      expect(await store.readJwt(), isNull);
+    });
+
+    for (final change in ['modify', 'create', 'unknown', 'allowed']) {
+      test('chunk replay after 401 checks $change', () async {
+        await login();
+        requireRenewal = true;
+        final scope = _scope('files', write: true);
+        if (change == 'unknown') status = 503;
+        if (change == 'create' || change == 'modify') {
+          (scope['permissions'] as Map)[change] = false;
+        }
+        profile = _self('alice', [scope]);
+        final upload = auth.client!.uploadChunk(
+          '/a',
+          offset: 0,
+          totalSize: 1,
+          bytes: Uint8List(1),
+          sessionId: 'test',
+          override: change != 'create',
+        );
+        if (change == 'allowed') {
+          await upload;
+        } else {
+          await expectLater(upload, throwsA(isA<DioException>()));
+        }
+        expect(
+          adapter.requests.where((r) => r.uri.path.endsWith('/resources')),
+          hasLength(change == 'allowed' ? 2 : 1),
+        );
+      });
+    }
+
+    for (final account in ['alice', 'bob']) {
+      testWidgets('Transfers checks locked chunk after unlocking as $account', (
+        tester,
+      ) async {
+        final transfers = TransferService();
+        await tester.runAsync(() async {
+          await login();
+          final dir = await Directory.systemTemp.createTemp('fb-retry');
+          addTearDown(() => dir.delete(recursive: true));
+          final file = File('${dir.path}/file.bin');
+          final handle = await file.open(mode: FileMode.write);
+          await handle.truncate(defaultUploadChunkSize + 1);
+          await handle.close();
+          resourceDenied = true;
+          final failed = transfers.records.firstWhere(
+            (items) => items.any((r) => r.isFailed),
+          );
+          await transfers.upload(
+            client: auth.client!,
+            remotePath: '/a',
+            localFilePath: file.path,
+            override: true,
+            canStart: () => true,
+          );
+          await failed;
+          await auth.signOut();
+          token = _token('fresh');
+          resourceDenied = false;
+          expect(await auth.unlockWithBiometrics(), isTrue);
+        });
+        final record = transfers.current.single;
+        final grants = auth.permissions;
+        expect(grants.canUpload(overwrite: true), isTrue);
+        auth.client!.setSource('other');
+        expect(transfers.canContinue(record, auth.client, grants), isFalse);
+        auth.client!.setSource('files');
+        if (account != 'alice') {
+          await tester.runAsync(() => login(account));
+          expect(transfers.canContinue(record, auth.client, grants), isFalse);
+          await transfers.continueTransfer(record, auth.client!, grants);
+          expect(
+            adapter.requests.where((r) => r.uri.path.endsWith('/resources')),
+            hasLength(1),
+          );
+          return;
+        }
+        expect(
+          transfers.canContinue(
+            record,
+            auth.client,
+            const FbPermissions.unknown(),
+          ),
+          isFalse,
+        );
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AuthController>.value(value: auth),
+              Provider<TransferService>.value(value: transfers),
+            ],
+            child: l10nWrap(const TransfersScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Retry'), findsOneWidget);
+        await tester.runAsync(() async {
+          final done = transfers.records.firstWhere(
+            (items) => items.any((r) => r.isComplete),
+          );
+          await tester.tap(find.byTooltip('Retry'));
+          await done.timeout(const Duration(seconds: 10));
+        });
+        await tester.pumpAndSettle();
+        final posts = adapter.requests
+            .where((r) => r.uri.path.endsWith('/resources'))
+            .toList();
+        expect(posts, hasLength(3));
+        expect(posts[1].headers['Authorization'], 'Bearer $token');
+        expect(posts[1].headers['X-File-Chunk-Offset'], '0');
+        expect(
+          posts[1].headers['X-File-Upload-Session'],
+          isNot(posts.first.headers['X-File-Upload-Session']),
+        );
+      });
+    }
 
     testWidgets('Status updates on revocation, profile failure and recovery', (
       tester,
@@ -428,6 +603,125 @@ void main() {
         );
       },
     );
+
+    for (final change in [
+      'allowed',
+      'revoked',
+      'unknown',
+      'source',
+      'account',
+    ]) {
+      test(
+        'small upload waits through Task.split and checks $change',
+        () async {
+          await login();
+          final target = auth.target;
+          final file = File('${Directory.systemTemp.path}/small-$change.txt');
+          await file.writeAsString('synthetic');
+          addTearDown(file.delete);
+          const channel = MethodChannel('plugins.flutter.io/path_provider');
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            channel,
+            (_) async => Directory.systemTemp.path,
+          );
+          addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+          final sent = <UploadTask>[];
+          final transfers = TransferService(
+            enqueueUpload: (task) async {
+              sent.add(task);
+              return true;
+            },
+          );
+          final pending = delayed = Completer<ResponseBody>();
+          started = Completer<void>();
+          late Future<void> resumed;
+          var checks = 0;
+          var finished = false;
+          final upload = transfers
+              .upload(
+                client: auth.client!,
+                remotePath: '/small.txt',
+                localFilePath: file.path,
+                canStart: () {
+                  final allowed =
+                      target == auth.target && auth.permissions.create;
+                  if (++checks == 1) {
+                    // File length resolved. Resume just as Task.split yields.
+                    if (change == 'allowed') auth.client!.adoptToken('expired');
+                    resumed = auth.ensureFreshSession();
+                  }
+                  return allowed;
+                },
+              )
+              .whenComplete(() => finished = true);
+          await started!.future.timeout(const Duration(seconds: 5));
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          final early = finished;
+          expect(sent, isEmpty);
+          if (change == 'source') auth.client!.setSource('other');
+          if (change == 'account') await login('bob');
+          pending.complete(
+            MockAdapter.json(
+              _self('alice', [_scope('files', write: change != 'revoked')]),
+              status: change == 'unknown' ? 503 : 200,
+            ),
+          );
+          await resumed;
+          final id = await upload;
+          expect(early, isFalse);
+          expect(id, change == 'allowed' ? isNotNull : isNull);
+          expect(sent, hasLength(change == 'allowed' ? 1 : 0));
+          if (sent.isNotEmpty) {
+            expect(auth.client!.token, isNot(token));
+            expect(
+              sent.single.headers['Authorization'],
+              'Bearer ${auth.client!.token}',
+            );
+          }
+        },
+      );
+    }
+
+    for (final grant in ['allowed', 'revoked', 'unknown']) {
+      test(
+        'late picker resume during chunk preparation checks $grant',
+        () async {
+          await login();
+          await auth.ensureFreshSession();
+          final pending = delayed = Completer<ResponseBody>();
+          started = Completer<void>();
+          final resumed = auth.ensureFreshSession();
+          await started!.future;
+          final chunk = auth.client!.uploadChunk(
+            '/large.bin',
+            offset: 0,
+            totalSize: 1,
+            bytes: Uint8List(1),
+            sessionId: 'late-resume',
+          );
+          final result = expectLater(
+            chunk,
+            grant == 'allowed' ? completes : throwsA(isA<DioException>()),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          final posts = adapter.requests.where(
+            (r) => r.uri.path.endsWith('/resources'),
+          );
+          expect(posts, isEmpty);
+          pending.complete(
+            MockAdapter.json(
+              _self('alice', [_scope('files', write: grant == 'allowed')]),
+              status: grant == 'unknown' ? 503 : 200,
+            ),
+          );
+          await resumed;
+          await result;
+          expect(posts, hasLength(grant == 'allowed' ? 1 : 0));
+        },
+      );
+    }
 
     test('an in-flight operation cannot follow a source switch', () async {
       await login();

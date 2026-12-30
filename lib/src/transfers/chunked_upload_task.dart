@@ -48,15 +48,25 @@ class ChunkedUploadTask {
     this.retryBaseDelay = const Duration(seconds: 2),
   })  : _client = client,
         _source = client.source,
+        _owner = client.uploadOwner,
+        _revision = client.sourceRevision,
         assert(chunkSize > 0),
         assert(maxAttempts > 0);
 
   final FileBrowserClient _client;
   final String? _source;
+  final Object? _owner;
+  final int _revision;
 
   /// The in-memory engine keeps its own authenticated client and source.
   bool belongsTo(FileBrowserClient client) =>
-      identical(_client, client) && _source == client.source;
+      _source == client.source &&
+      _client.baseUrl == client.baseUrl &&
+      (sameSession(client) ||
+          (_owner != null && identical(_owner, client.uploadOwner)));
+
+  bool sameSession(FileBrowserClient client) =>
+      identical(_client, client) && _revision == client.sourceRevision;
 
   final String remotePath;
   final String localFilePath;
@@ -225,6 +235,11 @@ class ChunkedUploadTask {
     }
     if (_pauseRequested && e.type == DioExceptionType.cancel) {
       _pause();
+      return false;
+    }
+    if (e.type == DioExceptionType.cancel) {
+      _error = 'Upload permission or source changed.';
+      _settle(TransferStatus.failed);
       return false;
     }
     final code = e.response?.statusCode;

@@ -21,9 +21,10 @@ import 'batch_ops.dart';
 import 'breadcrumbs.dart';
 import 'destination_picker.dart';
 import 'error_display.dart';
-import 'file_details_sheet.dart' show formatModified;
+import 'file_details_sheet.dart' show FileDetailsSheet, formatModified;
 import 'image_gallery_screen.dart';
 import 'item_actions.dart';
+import 'list_swipe.dart';
 import 'search_screen.dart';
 import 'selection_controller.dart';
 import 'shares_screen.dart';
@@ -764,7 +765,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Future<void> _upload() async {
     final target = _auth.target;
     final result = await FilePicker.pickFiles();
-    if (result.isEmpty || !mounted || target != _auth.target) return;
+    if (result.isEmpty || !mounted) return;
+    if (target != _auth.target) {
+      showErrorSnackBar(ScaffoldMessenger.of(context), _loc.browserUploadBlocked);
+      return;
+    }
     final pending = [
       for (final f in result)
         if (f.path != null) (localPath: f.path!, name: f.name),
@@ -788,9 +793,15 @@ class _BrowserScreenState extends State<BrowserScreen> {
     final loc = _loc;
     // ignore: deprecated_member_use
     final dirPath = await FilePicker.getDirectoryPath();
-    if (dirPath == null || !mounted || destination != _auth.target) return;
+    if (dirPath == null || !mounted) return;
+    if (destination != _auth.target) {
+      showErrorSnackBar(ScaffoldMessenger.of(context), _loc.browserUploadBlocked);
+      return;
+    }
     await _auth.ensureFreshSession();
-    if (!mounted || destination != _auth.target || !_auth.permissions.create) {
+    if (!mounted) return;
+    if (destination != _auth.target || !_auth.permissions.create) {
+      showErrorSnackBar(messenger, loc.browserUploadBlocked);
       return;
     }
     final folderName = p.basename(dirPath);
@@ -821,8 +832,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
       }
     }
 
-    final token = await _freshToken();
-    if (token == null) {
+    if (await _freshToken() == null) {
       showErrorSnackBar(messenger, loc.errorSessionExpiredUpload);
       return;
     }
@@ -838,16 +848,22 @@ class _BrowserScreenState extends State<BrowserScreen> {
         bool allowed() => mounted &&
             destination == _auth.target &&
             _auth.permissions.canUpload(overwrite: override);
-        if (!allowed()) return;
+        if (!mounted) return;
+        if (destination != _auth.target) {
+          showErrorSnackBar(messenger, loc.browserUploadBlocked);
+          return;
+        }
         final id = await _transfers.upload(
           client: _client,
           canStart: allowed,
           remotePath: target,
           localFilePath: entity.path,
-          token: token,
           override: override,
         );
-        if (id == null) return;
+        if (id == null) {
+          if (mounted) showErrorSnackBar(messenger, loc.browserUploadBlocked);
+          return;
+        }
         count++;
       }
     } catch (e) {
@@ -896,19 +912,30 @@ class _BrowserScreenState extends State<BrowserScreen> {
       taken.addAll(listing.items.map((e) => e.name));
     } catch (_) {/* best-effort */}
     if (!mounted) return;
+    if (destination != _auth.target) {
+      showErrorSnackBar(messenger, loc.browserUploadBlocked);
+      return;
+    }
 
-    final token = await _freshToken();
-    if (token == null) {
+    if (await _freshToken() == null) {
       showErrorSnackBar(messenger, loc.errorSessionExpiredUpload);
       return;
     }
 
     ConflictChoice? bulk;
-    if (!mounted || destination != _auth.target || !_auth.permissions.create) {
+    if (!mounted) return;
+    if (destination != _auth.target || !_auth.permissions.create) {
+      showErrorSnackBar(messenger, loc.browserUploadBlocked);
       return;
     }
     var uploaded = 0, skipped = 0;
+    var blocked = false;
     for (final f in files) {
+      if (!mounted) return;
+      if (destination != _auth.target) {
+        blocked = true;
+        break;
+      }
       // Determine the policy for this file: no clash needs none; otherwise reuse
       // the bulk choice or prompt for one.
       var policy = ConflictChoice.skip; // unused when there is no clash
@@ -928,30 +955,35 @@ class _BrowserScreenState extends State<BrowserScreen> {
         skipped++;
         continue;
       }
-      // Reserve the chosen name so a later same-named file in this batch clashes
-      // (and dedupes) against it too.
-      taken.add(plan.name);
       final overwrite = plan.action == UploadAction.overwrite;
       bool allowed() => mounted &&
           destination == _auth.target &&
           _auth.permissions.canUpload(overwrite: overwrite);
-      if (!allowed()) return;
+      if (destination != _auth.target) {
+        blocked = true;
+        break;
+      }
       final target = _childPath(destDir, plan.name);
       final id = await _transfers.upload(
         client: _client,
         canStart: allowed,
         remotePath: target,
         localFilePath: f.localPath,
-        token: token,
         override: overwrite,
       );
-      if (id == null) return;
+      if (id == null) {
+        blocked = true;
+        skipped++;
+        continue;
+      }
+      taken.add(plan.name);
       uploaded++;
     }
     if (!mounted) return;
     final parts = [
       if (uploaded > 0) loc.browserUploadingCount(uploaded),
       if (skipped > 0) loc.browserSkippedCount(skipped),
+      if (blocked) loc.browserUploadBlocked,
     ];
     messenger.showSnackBar(SnackBar(
         content: Text(
@@ -1036,7 +1068,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
     _handlingShare = true;
     try {
       await _auth.ensureFreshSession();
-      if (!mounted || destination != _auth.target || !_auth.permissions.create) {
+      if (!mounted) return;
+      if (destination != _auth.target || !_auth.permissions.create) {
+        showErrorSnackBar(ScaffoldMessenger.of(context), _loc.browserUploadBlocked);
         return;
       }
       final dest = await Navigator.of(context).push<String>(
@@ -1049,7 +1083,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
           ),
         ),
       );
-      if (dest == null || !mounted || destination != _auth.target) return;
+      if (dest == null || !mounted) return;
+      if (destination != _auth.target) {
+        showErrorSnackBar(ScaffoldMessenger.of(context), _loc.browserUploadBlocked);
+        return;
+      }
       await _uploadFilesToDir(pending, dest);
       // Refresh if the share landed in the directory currently on screen.
       if (mounted && dest == _path) _open(_path);
@@ -1196,6 +1234,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
                 controller: _scrollController,
                 selectionActive: selecting,
                 selectedPaths: _selection.selected,
+                onActions: _showActions,
                 onTap: (item) => _handleTap(item, items),
                 onLongPress: (item) => _handleLongPress(item, items),
               );
@@ -1324,6 +1363,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   AppBar _selectionAppBar(BuildContext context) {
     final loc = _loc;
     final total = _visibleItems.length;
+    final single = _selection.count == 1 ? _selectedResources().firstOrNull : null;
     final allSelected = total > 0 && _selection.count >= total;
     return AppBar(
       leading: IconButton(
@@ -1333,6 +1373,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
       ),
       title: Text(loc.browserSelectedCount(_selection.count)),
       actions: [
+        if (single != null)
+          IconButton(
+            tooltip: loc.actionDetails,
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => FileDetailsSheet.show(context,
+                resource: single, client: _client),
+          ),
         IconButton(
           tooltip: allSelected ? loc.browserDeselectAll : loc.browserSelectAll,
           icon: Icon(allSelected ? Icons.deselect : Icons.select_all),
@@ -1444,6 +1491,7 @@ class _ResourceGrid extends StatelessWidget {
     required this.controller,
     required this.selectionActive,
     required this.selectedPaths,
+    required this.onActions,
     required this.onTap,
     required this.onLongPress,
   });
@@ -1455,6 +1503,7 @@ class _ResourceGrid extends StatelessWidget {
   final ScrollController controller;
   final bool selectionActive;
   final Set<String> selectedPaths;
+  final ValueChanged<FbResource> onActions;
   final ValueChanged<FbResource> onTap;
   final ValueChanged<FbResource> onLongPress;
 
@@ -1465,15 +1514,27 @@ class _ResourceGrid extends StatelessWidget {
         controller: controller,
         physics: const AlwaysScrollableScrollPhysics(),
         itemCount: items.length,
-        itemBuilder: (context, i) => _ResourceListTile(
-          item: items[i],
-          client: client,
-          size: size,
-          selectionActive: selectionActive,
-          selected: selectedPaths.contains(items[i].path),
-          onTap: () => onTap(items[i]),
-          onLongPress: () => onLongPress(items[i]),
-        ),
+        itemBuilder: (context, i) {
+          final item = items[i];
+          void actions() => onActions(item);
+          final tile = _ResourceListTile(
+            item: item,
+            client: client,
+            size: size,
+            selectionActive: selectionActive,
+            selected: selectedPaths.contains(item.path),
+            onTap: () => onTap(item),
+            onLongPress: () => onLongPress(item),
+            onActions: actions,
+          );
+          if (selectionActive) return tile;
+          return ListSwipe(
+            key: ValueKey((client, client.sourceRevision, item.path)),
+            onActions: actions,
+            onDetails: () => FileDetailsSheet.show(context, resource: item, client: client),
+            child: tile,
+          );
+        },
       );
     }
     return LayoutBuilder(builder: (context, constraints) {
@@ -1655,8 +1716,10 @@ IconData _resourceIcon(FbResource item) {
 }
 
 class _ResourceListTile extends StatelessWidget {
+  final VoidCallback onActions;
   const _ResourceListTile(
-      {required this.item,
+      {required this.onActions,
+      required this.item,
       required this.client,
       required this.size,
       required this.selectionActive,
@@ -1729,7 +1792,11 @@ class _ResourceListTile extends StatelessWidget {
                   selected ? Icons.check_circle : Icons.radio_button_unchecked,
                   color: selected ? color.primary : color.outline,
                 )
-              : null,
+              : IconButton(
+                  tooltip: AppLocalizations.of(context).swipeActions,
+                  icon: const Icon(Icons.more_vert),
+                  onPressed: onActions,
+                ),
           onTap: onTap,
           onLongPress: onLongPress,
         ),

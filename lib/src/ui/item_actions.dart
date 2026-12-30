@@ -418,6 +418,8 @@ class ItemActions {
   Future<bool> showActionsSheet(BuildContext context, FbResource item) async {
     final target = auth.target;
     final choice = await showModalBottomSheet<_ItemAction>(
+      isScrollControlled: true,
+      useSafeArea: true,
       context: context,
       builder: (sheetCtx) {
         final loc = AppLocalizations.of(sheetCtx);

@@ -41,8 +41,8 @@ String sharedDownloadsSubdir(String absoluteDir) {
 ///    resume mid-file and retry transient failures by themselves, but run in
 ///    the app process, so they need the app alive.
 ///
-/// [upload] picks the engine by file size; the actions ([pause], [resume],
-/// [cancel], [retry]) dispatch on the record's concrete type.
+/// [upload] picks the engine by file size; the actions ([pause], [_resume],
+/// [cancel], [_retry]) dispatch on the record's concrete type.
 ///
 /// Server specifics:
 ///  - Download:       GET `/api/resources/download?source=…&file=…` with the
@@ -53,6 +53,12 @@ String sharedDownloadsSubdir(String absoluteDir) {
 ///                    `X-File-Total-Size` headers per chunk — see
 ///                    [FileBrowserClient.uploadChunk].
 class TransferService {
+  TransferService({Future<bool> Function(UploadTask)? enqueueUpload})
+      : _enqueueUpload =
+            enqueueUpload ?? ((task) => FileDownloader().enqueue(task));
+
+  final Future<bool> Function(UploadTask) _enqueueUpload;
+
   static const _group = 'filebrowser';
   // A separate, untracked group for the short-lived open-with cache fetch, so
   // it neither shows up in the transfers list nor is persisted by trackTasks.
@@ -220,19 +226,17 @@ class TransferService {
   /// current source, picking the engine by size: files above the chunk size
   /// go through the resumable [ChunkedUploadTask]; smaller ones as a single
   /// background binary POST (which also keeps running when the app is closed).
-  /// [token] authenticates the single-POST path; the chunked path rides
-  /// [client]'s own token handling. If [canStart] reports a changed target
-  /// or revoked permission after preparing the file, return null without
-  /// starting either engine.
+  /// Both engines use the current bearer from [client]. Return null if
+  /// [canStart] rejects the prepared file or the native queue refuses it.
   Future<String?> upload({
     required FileBrowserClient client,
     required String remotePath,
     required String localFilePath,
-    required String token,
     required bool Function() canStart,
     bool override = false,
   }) async {
     final size = await File(localFilePath).length();
+    await client.pendingSessionRefresh?.call();
     if (!canStart()) return null;
     if (size > defaultUploadChunkSize) {
       return _uploadChunked(
@@ -246,7 +250,11 @@ class TransferService {
     // filename, so split the absolute path the file picker gave us.
     final (baseDirectory, directory, filename) =
         await Task.split(filePath: localFilePath);
-    if (!canStart()) return null;
+    // The Android path lookup can overlap a late onResume. Resolve the
+    // active grant check before capturing the bearer for the native task.
+    await client.pendingSessionRefresh?.call();
+    final token = client.token;
+    if (token == null || !canStart()) return null;
     final task = UploadTask(
       url: client.uploadUri(remotePath, override: override).toString(),
       filename: filename,
@@ -259,8 +267,7 @@ class TransferService {
       updates: Updates.statusAndProgress,
       retries: 3,
     );
-    await FileDownloader().enqueue(task);
-    return task.taskId;
+    return await _enqueueUpload(task) ? task.taskId : null;
   }
 
   String _uploadChunked({
@@ -338,8 +345,37 @@ class TransferService {
     }
   }
 
+  /// A new client cannot safely inherit an upload session or its offset.
+  /// Replace the engine only on an explicit user action after refresh.
+  Future<void> continueTransfer(TransferRecord record, FileBrowserClient client,
+      FbPermissions grants) async {
+    final token = client.token;
+    if (token == null || !canContinue(record, client, grants)) return;
+    if (record is ChunkedUploadRecord) {
+      final task = _chunkedTasks[record.id]!;
+      final current = task.snapshot;
+      if (!current.canRetry && !current.canResume) return;
+      if (!task.sameSession(client)) {
+        _pruneChunked((id) => id == record.id);
+        _records.remove(record.id);
+        _uploadChunked(
+          client: client,
+          localFilePath: task.localFilePath,
+          remotePath: task.remotePath,
+          override: task.override,
+        );
+        return;
+      }
+    }
+    if (record.canResume) {
+      await _resume(record);
+    } else if (record.canRetry) {
+      await _retry(record, token: token);
+    }
+  }
+
   /// Resume a paused transfer (see [pause]).
-  Future<bool> resume(TransferRecord record) async {
+  Future<bool> _resume(TransferRecord record) async {
     switch (record) {
       case TaskTransferRecord(:final task):
         if (task is! DownloadTask) return false;
@@ -370,7 +406,7 @@ class TransferService {
   /// reused — mutable header map — so its notification and identity are
   /// preserved); a chunked upload restarts from offset 0 and authenticates
   /// through its client, so [token] is not needed there.
-  Future<String> retry(TransferRecord record, {required String token}) async {
+  Future<String> _retry(TransferRecord record, {required String token}) async {
     switch (record) {
       case TaskTransferRecord(:final task):
         task.headers['Authorization'] = 'Bearer $token';

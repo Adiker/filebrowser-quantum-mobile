@@ -80,6 +80,7 @@ class AuthController extends ChangeNotifier {
   ({FileBrowserClient? client, String? source, int? revision}) get target =>
       (client: client, source: client?.source, revision: client?.sourceRevision);
 
+  Object _credentialsId = Object();
   int _session = 0;
   int _lookup = 0;
   Future<void>? _freshness;
@@ -143,6 +144,7 @@ class AuthController extends ChangeNotifier {
   }) async {
     final session = _resetSession();
     _setStage(AuthStage.busy);
+    _credentialsId = Object();
     final String normalized;
     try {
       normalized = FileBrowserClient(baseUrl: baseUrl).baseUrl;
@@ -177,6 +179,7 @@ class AuthController extends ChangeNotifier {
 
   /// Biometric unlock -> reuse a still-valid cached JWT, else log in directly.
   Future<bool> unlockWithBiometrics() async {
+    if (_stage == AuthStage.busy) return false;
     final session = _resetSession();
     _setStage(AuthStage.busy);
     try {
@@ -217,21 +220,40 @@ class AuthController extends ChangeNotifier {
       final cached = await _store.readJwt();
       if (session != _session) return false;
       if (cached != null && FileBrowserClient.isTokenValid(cached)) {
-        _wireClient(_clientFactory(creds.baseUrl)..adoptToken(cached));
+        final client = _clientFactory(creds.baseUrl)..adoptToken(cached);
+        _wireClient(client);
         _user = FbUser(username: creds.username);
-        await _resolveSource(_client!);
-        return true;
+        // This unlock owns recovery until discovery finishes. The normal
+        // expiry callback would start a competing session while still busy.
+        client.onSessionExpired = null;
+        try {
+          await _resolveSource(client);
+          if (session != _session) return false;
+          client.onSessionExpired = _handleSessionExpired;
+          return _unlocked;
+        } on DioException catch (error) {
+          if (session != _session) return false;
+          if (error.response?.statusCode != 401) rethrow;
+          client.endSession();
+          _client = null;
+          _user = null;
+          await _persist(_store.clearJwt);
+          if (session != _session) return false;
+        }
       }
 
       await _loginAndSelectSource(creds.baseUrl, creds.username, creds.password,
           onFailure: AuthStage.locked);
-      return true;
+      return session == _session && _unlocked;
     } catch (e) {
       if (session != _session) return false;
       _fail('Unlock failed: ${_friendly(e)}', AuthStage.locked);
       return false;
     }
   }
+
+  bool get _unlocked =>
+      _stage == AuthStage.authenticated || _stage == AuthStage.needsSource;
 
   /// Confirms the source the user picked on the [AuthStage.needsSource] selector.
   Future<void> selectSource(String name) async {
@@ -287,6 +309,7 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> signOut({bool forget = false}) async {
+    if (forget) _credentialsId = Object();
     final session = _resetSession();
     _setStage(AuthStage.busy);
     await _persist(() async {
@@ -370,6 +393,9 @@ class AuthController extends ChangeNotifier {
       if (session == _session) await _resolveSource(client);
     } catch (e) {
       if (session != _session) return;
+      if (_client != null) {
+        _resetSession();
+      }
       _fail('Sign in failed: ${_friendly(e)}', onFailure);
     }
   }
@@ -381,8 +407,9 @@ class AuthController extends ChangeNotifier {
     Map<String, FbSource> sources;
     try {
       sources = await client.listSources();
-    } catch (_) {
+    } catch (error) {
       if (_client != client) return;
+      if (error is DioException && error.response?.statusCode == 401) rethrow;
       // Can't enumerate sources (e.g. permissions): fall back to a remembered
       // choice if any, then browse — a missing source just yields empty calls.
       if (saved != null) client.setSource(saved);
@@ -409,6 +436,10 @@ class AuthController extends ChangeNotifier {
 
   void _wireClient(FileBrowserClient client) {
     _client = client;
+    client.uploadOwner = _credentialsId;
+    client.pendingSessionRefresh = () => _freshness;
+    client.canUpload = (overwrite) =>
+        _client == client && permissions.canUpload(overwrite: overwrite);
     client.canReplace = () => _client == client && permissions.modify;
     client.onTokenChanged = (token) async {
       if (_client != client) return;

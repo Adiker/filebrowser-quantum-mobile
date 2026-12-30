@@ -1,7 +1,7 @@
 name: filebrowser_mobile
 description: Android client for File Browser (self-hosted) with biometric login and background transfers.
 publish_to: "none"
-version: 0.7.3+11
+version: 0.7.4+12
 
 environment:
   sdk: ">=3.14.0 <4.0.0"
